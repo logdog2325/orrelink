@@ -1,0 +1,104 @@
+From 771c6c55c78295c25a7126fe57ef2a8855a4fde0 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 21:31:36 -0800
+Subject: [PATCH 189/190] XD Netplay: battle records skip the previous
+ Pokemon's stat stages after a switch, and name pinch berries
+
+XD keeps stat stages per battle position and clears the old Pokemon's a moment after a switch; that clearing no longer shows as the new Pokemon's stat changes. Liechi, Ganlon, Petaya, Apicot and Salac Berry boosts are labeled.
+---
+ Source/Core/Core/HW/XDBattleRecorder.cpp | 51 ++++++++++++++++++++++--
+ 1 file changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/Source/Core/Core/HW/XDBattleRecorder.cpp b/Source/Core/Core/HW/XDBattleRecorder.cpp
+index a350f82..144fca6 100644
+--- a/Source/Core/Core/HW/XDBattleRecorder.cpp
++++ b/Source/Core/Core/HW/XDBattleRecorder.cpp
+@@ -62,6 +62,12 @@ constexpr u8 RESULT_MISSED = 0x45;
+ constexpr u16 ITEM_SITRUS_BERRY = 142;
+ constexpr u16 ITEM_WHITE_HERB = 180;
+ constexpr u16 ITEM_LEFTOVERS = 200;
++// Pinch berries (a stat up at a quarter HP or less), by stage: atk, def, spa, spd, spe.
++constexpr std::array<std::pair<u16, const char*>, 5> PINCH_BERRIES{{{168, "Liechi Berry"},
++                                                                  {169, "Ganlon Berry"},
++                                                                  {171, "Petaya Berry"},
++                                                                  {172, "Apicot Berry"},
++                                                                  {170, "Salac Berry"}}};
+ // The GBA link block XD sends at each choice: after a start word, 373 words. Party record i
+ // (the side's four Pokemon in battle, in its current order) starts at word 9 + 85 * i: HP, then
+ // at byte 8 the four move IDs.
+@@ -95,6 +101,10 @@ struct Battle
+   std::vector<std::string> log;
+   std::vector<std::string> text;
+   std::array<u16, 4> move_this_turn{};
++  // Stat stages are kept per battle position, and XD clears the previous Pokemon's a moment after a
++  // switch. Until then the position shows them: they are not the new Pokemon's own.
++  std::array<std::optional<std::array<u8, 7>>, 4> stale_stages;
++  std::array<int, 4> stale_fields{};
+   int turn = 0;
+   int acting = -1;
+   bool crit_shown = false;
+@@ -326,6 +336,8 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
+     if (now.pokemon != was.pokemon || now.species != was.species || now.name != was.name)
+     {
+       was = now;
++      battle.stale_stages[i] = now.stages;
++      battle.stale_fields[i] = 0;
+       AddSwitch(battle, i);
+       continue;
+     }
+@@ -409,6 +421,24 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
+       was.status = now.status;
+     }
+ 
++    // The previous Pokemon's stages being cleared from the position.
++    if (std::optional<std::array<u8, 7>>& stale = battle.stale_stages[i])
++    {
++      for (size_t s = 0; s < now.stages.size(); ++s)
++      {
++        if ((*stale)[s] != 6 && was.stages[s] == (*stale)[s] && now.stages[s] == 6)
++        {
++          was.stages[s] = 6;
++          (*stale)[s] = 6;
++        }
++      }
++      if (++battle.stale_fields[i] > 300 ||
++          std::ranges::all_of(*stale, [](u8 stage) { return stage == 6; }))
++      {
++        stale.reset();
++      }
++    }
++
+     // White Herb: every lowered stat back to neutral at once.
+     if (HeldItem(battle, i) == ITEM_WHITE_HERB)
+     {
+@@ -440,10 +470,23 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
+       const int change = now.stages[s] - was.stages[s];
+       if (change == 0)
+         continue;
+-      battle.log.push_back(fmt::format("|{}|{}|{}|{}", change > 0 ? "-boost" : "-unboost",
+-                                       Who(battle, i), STAGE_NAMES[s], std::abs(change)));
+-      battle.text.push_back(fmt::format("    {} {} {:+}", TextWho(battle, i), STAGE_TEXT[s],
+-                                        change));
++      const char* berry = nullptr;
++      if (change == 1 && s < PINCH_BERRIES.size() && HeldItem(battle, i) == PINCH_BERRIES[s].first)
++      {
++        const auto max = battle.max_hp.find({now.pokemon, now.species});
++        if (max != battle.max_hp.end() && now.hp > 0 && now.hp <= max->second / 4)
++          berry = PINCH_BERRIES[s].second;
++      }
++      if (berry)
++      {
++        battle.log.push_back(fmt::format("|-enditem|{}|{}|[eat]", Who(battle, i), berry));
++        UseItem(battle, i);
++      }
++      battle.log.push_back(fmt::format("|{}|{}|{}|{}{}", change > 0 ? "-boost" : "-unboost",
++                                       Who(battle, i), STAGE_NAMES[s], std::abs(change),
++                                       berry ? fmt::format("|[from] item: {}", berry) : ""));
++      battle.text.push_back(fmt::format("    {} {} {:+}{}", TextWho(battle, i), STAGE_TEXT[s],
++                                        change, berry ? fmt::format(" ({})", berry) : ""));
+     }
+     was.stages = now.stages;
+   }
+-- 
+2.39.5 (Apple Git-154)
+
