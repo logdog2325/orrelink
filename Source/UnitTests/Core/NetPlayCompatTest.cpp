@@ -523,6 +523,7 @@ public:
   std::string chat;
   std::atomic<int> started{0};
   std::atomic<int> aborted{0};
+  std::atomic<int> lost{0};
 
   std::string Chat()
   {
@@ -556,7 +557,7 @@ public:
   void OnPadBufferChanged(u32) override {}
   void OnHostInputAuthorityChanged(bool) override {}
   void OnDesync(u32, const std::string&) override {}
-  void OnConnectionLost() override {}
+  void OnConnectionLost() override { ++lost; }
   void OnConnectionError(const std::string& msg) override { AppendChat("error: " + msg); }
   void OnTraversalError(Common::TraversalClient::FailureReason) override {}
   void OnTraversalStateChanged(Common::TraversalClient::State) override {}
@@ -797,6 +798,33 @@ TEST_F(NetPlayRoom, TwoRealClientsStart)
       << m_ui.Chat();
   EXPECT_EQ(1.5f, guest.GetNetSettings().oc_factor);
   EXPECT_EQ(0, m_ui.aborted);
+}
+
+TEST_F(NetPlayRoom, ClosingTellsTheGuests)
+{
+  TestUI guest_ui;
+  guest_ui.game = m_ui.game;
+  NetPlay::NetPlayClient guest("127.0.0.1", m_server->GetPort(), &guest_ui, "Guest",
+                               NetPlay::NetTraversalConfig{});
+  ASSERT_TRUE(guest.IsConnected()) << guest_ui.Chat();
+  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+  m_client.reset();
+  EXPECT_EQ(0, guest_ui.lost);
+  m_server.reset();
+  EXPECT_TRUE(Eventually([&] { return guest_ui.lost == 1; }));
+}
+
+// A guest that does not answer any more.
+TEST_F(NetPlayRoom, ClosingDoesNotHang)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
+  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+  m_client.reset();
+  const auto start = std::chrono::steady_clock::now();
+  m_server.reset();
+  // The server's own thread may take a second to notice, then half a second for the guest.
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
 }
 
 TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)

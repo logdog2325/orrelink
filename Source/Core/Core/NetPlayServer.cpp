@@ -231,6 +231,34 @@ constexpr const char* MULTI_DELAY_LIMIT_LINE =
     "Input delay is at its limit for this room. Expect slowdown.";
 }  // namespace
 
+namespace
+{
+// Tells every guest that the room is gone; without this they wait for their own timeout. Waits for
+// their answers for half a second at most.
+void DisconnectPeers(ENetHost* host)
+{
+  for (size_t i = 0; i < host->peerCount; ++i)
+    enet_peer_disconnect(&host->peers[i], 0);  // does nothing for one that is already leaving
+  enet_host_flush(host);
+
+  const auto all_gone = [host] {
+    return std::all_of(host->peers, host->peers + host->peerCount, [](const ENetPeer& peer) {
+      return peer.state == ENET_PEER_STATE_DISCONNECTED;
+    });
+  };
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+  while (!all_gone() && std::chrono::steady_clock::now() < end)
+  {
+    ENetEvent event;
+    const int result = enet_host_service(host, &event, 10);
+    if (result < 0)
+      break;
+    if (result > 0 && event.type == ENET_EVENT_TYPE_RECEIVE)
+      enet_packet_destroy(event.packet);
+  }
+}
+}  // namespace
+
 NetPlayServer::~NetPlayServer()
 {
   // A guest's submitted team lives in the host's socket-3 save; hand that save
@@ -254,6 +282,7 @@ NetPlayServer::~NetPlayServer()
     if (m_chunked_data_thread.joinable())
       m_chunked_data_thread.join();
     m_thread.join();
+    DisconnectPeers(m_server);
     enet_host_destroy(m_server);
 
     if (Common::g_MainNetHost.get() == m_server)
