@@ -1,6 +1,6 @@
-From 0308949e79f892d732dec088f519a6ad95af74cf Mon Sep 17 00:00:00 2001
+From 18eb64793a1980bc21a055e74c49fe557e3f8cfe Mon Sep 17 00:00:00 2001
 From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
-Date: Thu, 31 Dec 2026 16:47:29 -0800
+Date: Thu, 31 Dec 2026 17:11:10 -0800
 Subject: [PATCH] New look, sample teams and trainer pictures
 
 - OrreLink's own screens share one look on desktop and Android. Dolphin's
@@ -7969,7 +7969,7 @@ index 0000000000..85275bab30
 +  bool m_fetching = false;
 +};
 diff --git a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
-index 71b671d173..545897f703 100644
+index 71b671d173..ad2b8c584a 100644
 --- a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
 +++ b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
 @@ -17,30 +17,29 @@
@@ -8729,16 +8729,16 @@ index 71b671d173..545897f703 100644
 +
 +  const int format = Config::Get(Config::MAIN_XD_FORMAT);
 +  const QString format_name = QString::fromUtf8(FormatRules::FormatDisplayName(format));
-+  const XDNetplay::Gen3Data* const data = OrreStyle::GameData();
++  const XDNetplay::Gen3Data* const gen3 = OrreStyle::GameData();
 +  m_team_verdict->setVisible(!species.empty());
-+  if (!FormatRules::HasTeamRules(format) || !data)
++  if (!FormatRules::HasTeamRules(format) || !gen3)
 +  {
 +    m_team_verdict->setText(tr("%1 has no team rules").arg(format_name));
 +    OrreStyle::SetTone(m_team_verdict, MenuRow::Tone::Plain);
 +  }
 +  else if (!party.empty())
 +  {
-+    const FormatRules::Verdict verdict = FormatRules::ValidateParty(format, party, *data);
++    const FormatRules::Verdict verdict = FormatRules::ValidateParty(format, party, *gen3);
 +    m_team_verdict->setText(verdict.ok ? tr("Allowed in %1").arg(format_name) :
 +                                         QString::fromStdString(verdict.reason));
 +    OrreStyle::SetTone(m_team_verdict, verdict.ok ? MenuRow::Tone::Good : MenuRow::Tone::Bad);
