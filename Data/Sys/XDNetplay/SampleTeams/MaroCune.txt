@@ -1,0 +1,57 @@
+Marowak @ Thick Club
+Ability: Lightning Rod
+EVs: 116 HP / 252 Atk / 140 Spe
+Adamant Nature
+- Earthquake
+- Hidden Power [Rock]
+- Bonemerang
+- Protect
+
+Latias @ Cheri Berry
+Ability: Levitate
+EVs: 252 HP / 92 SpA / 100 SpD / 64 Spe
+Modest Nature
+IVs: 0 Atk
+- Reflect
+- Dragon Claw
+- Swagger
+- Protect
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 104 HP / 252 SpA / 152 Spe
+Modest Nature
+IVs: 0 Atk
+- Calm Mind
+- Hydro Pump
+- Ice Beam
+- Protect
+
+Metagross @ Lum Berry
+Ability: Clear Body
+Shiny: Yes
+EVs: 84 HP / 232 Atk / 192 Spe
+Adamant Nature
+- Meteor Mash
+- Explosion
+- Earthquake
+- Protect
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 116 HP / 252 SpA / 140 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Substitute
+- Protect
+
+Snorlax @ Silk Scarf
+Ability: Thick Fat
+EVs: 252 HP / 252 Atk / 4 SpD
+Adamant Nature
+- Return
+- Earthquake
+- Protect
+- Self-Destruct

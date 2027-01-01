@@ -35,6 +35,11 @@ class TeamEditorDialog : public QDialog
 public:
   explicit TeamEditorDialog(QWidget* parent);
 
+  // Puts a team on the player's own save (GBA port 2) through the same checks and verified write
+  // as the buttons here. Nothing is written unless every Pokemon could be made. *message says
+  // what happened, for the player.
+  bool UseTeam(const std::string& text, QString* message);
+
 protected:
   void showEvent(QShowEvent* event) override;
 
@@ -57,10 +62,11 @@ private:
   void SetEditingEnabled(bool enabled);
 
   void OnImport();
-  void ApplyImportText(const std::string& text);
+  // True when every Pokemon of the text is now in the party.
+  bool ApplyImportText(const std::string& text);
   void OnRemoveSelected();
   void OnRaiseToLevel100();
-  void OnSave();
+  bool OnSave();
   void OnShowInFolder();
 
   // Write the trainer-name field into m_save and re-stamp the party's OT names

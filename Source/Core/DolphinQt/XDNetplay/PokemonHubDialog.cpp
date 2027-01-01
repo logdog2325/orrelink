@@ -22,6 +22,7 @@
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
 #include "DolphinQt/QtUtils/QueueOnObject.h"
 #include "DolphinQt/Settings.h"
+#include "DolphinQt/XDNetplay/OrreStyle.h"
 
 #include "UICommon/XDNetplay/Version.h"
 
@@ -54,45 +55,42 @@ void PokemonHubDialog::showEvent(QShowEvent* event)
 
 void PokemonHubDialog::CreateMainLayout()
 {
-  auto* layout = new QVBoxLayout;
+  // The first screen a new player sees, and the only decision it asks for is which of the two
+  // games it should be.
+  auto* xd = new OrreStyle::MenuRow(tr("Pokémon XD"), tr("Battle online with Game Boy Advances"));
+  auto* pbr =
+      new OrreStyle::MenuRow(tr("Pokémon Battle Revolution"), tr("Battle online through Wiimmfi"));
+  m_xd_button = xd;
+  m_pbr_button = pbr;
 
-  auto* title = new QLabel(tr("Pokémon Battles"));
-  QFont title_font = title->font();
-  title_font.setBold(true);
-  // pointSizeF() is -1 whenever the active font was sized in pixels instead,
-  // which would turn a naive bump into unreadably small text.
-  if (title_font.pointSizeF() > 0.0)
-    title_font.setPointSizeF(title_font.pointSizeF() * 1.4);
-  title->setFont(title_font);
-  layout->addWidget(title);
-
-  auto* subtitle = new QLabel(
-      tr("Choose a mode. Each launcher applies its own settings when it boots, so the two never "
-         "step on each other."));
-  subtitle->setWordWrap(true);
-  layout->addWidget(subtitle);
-
-  // Deliberately oversized: this is the first screen a new player sees, and the
-  // only decision it asks for is which of the two it should be.
-  m_xd_button = new NonDefaultQPushButton(tr("Pokémon XD — GBA-vs-GBA netplay"));
-  m_pbr_button = new NonDefaultQPushButton(tr("Pokémon Battle Revolution — Wiimmfi online"));
-  for (QPushButton* button : {m_xd_button, m_pbr_button})
-  {
-    button->setMinimumHeight(48);
-    layout->addWidget(button);
-  }
-
-  m_update_button = new NonDefaultQPushButton(tr("Check for Updates"));
-  layout->addWidget(m_update_button);
-
-  auto* version_label = new QLabel(tr("OrreLink %1").arg(QString::fromUtf8(XDNetplay::VERSION)));
-  layout->addWidget(version_label);
+  auto* content = new QWidget;
+  auto* rows = new QVBoxLayout(content);
+  rows->setContentsMargins(0, 0, 0, 0);
+  rows->setSpacing(OrreStyle::Px(7));
+  rows->addWidget(xd);
+  rows->addWidget(pbr);
+  rows->addStretch(1);
+  rows->addWidget(
+      OrreStyle::MakeNote(tr("Each game keeps its own settings. They never affect each other.")));
 
   m_show_on_startup_check = new QCheckBox(tr("Show this at startup"));
   m_show_on_startup_check->setChecked(ShowOnStartup());
-  layout->addWidget(m_show_on_startup_check);
+  m_update_button = new NonDefaultQPushButton(tr("Check for updates"));
 
-  setLayout(layout);
+  QLabel* version;
+  QWidget* const page =
+      OrreStyle::MakePage(tr("Pokémon battles"), content,
+                          {m_show_on_startup_check, nullptr, m_update_button}, nullptr, &version);
+  version->setText(tr("OrreLink %1").arg(QString::fromUtf8(XDNetplay::VERSION)));
+
+  auto* backdrop = new OrreStyle::Backdrop;
+  auto* backdrop_layout = new QVBoxLayout(backdrop);
+  backdrop_layout->setContentsMargins(0, 0, 0, 0);
+  backdrop_layout->addWidget(page);
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->addWidget(backdrop);
+  resize(OrreStyle::Px(620), OrreStyle::Px(400));
 }
 
 void PokemonHubDialog::ConnectWidgets()

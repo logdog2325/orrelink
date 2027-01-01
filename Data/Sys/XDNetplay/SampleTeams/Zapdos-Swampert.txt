@@ -1,0 +1,55 @@
+Newton (Metagross) @ Lum Berry
+Ability: Clear Body
+EVs: 72 HP / 252 Atk / 184 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Euler (Latias) @ Cheri Berry
+Ability: Levitate
+EVs: 64 HP / 252 SpA / 192 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Dragon Claw
+- Thunder Wave
+- Hidden Power [Fire]
+- Protect
+
+Leibniz (Zapdos) @ Salac Berry
+Ability: Pressure
+EVs: 4 Def / 252 SpA / 252 Spe
+Modest Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Substitute
+- Detect
+
+Gauss (Snorlax) (F) @ White Herb
+Ability: Thick Fat
+EVs: 12 HP / 252 Atk / 200 Def / 44 Spe
+Adamant Nature
+- Return
+- Earthquake
+- Self-Destruct
+- Protect
+
+Lagrange (Swampert) (M) @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 16 Atk / 184 SpA / 44 SpD / 12 Spe
+Quiet Nature
+- Hydro Pump
+- Earthquake
+- Icy Wind
+- Protect
+
+Riemann (Tauros) (M) @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Return
+- Earthquake
+- Hidden Power [Ghost]

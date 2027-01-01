@@ -420,12 +420,16 @@ add_executable(dolphin-emu
   Updater.h
   WiiUpdate.cpp
   WiiUpdate.h
+  XDNetplay/OrreStyle.cpp
+  XDNetplay/OrreStyle.h
   XDNetplay/PbrLauncherDialog.cpp
   XDNetplay/PbrLauncherDialog.h
   XDNetplay/PokemonHubDialog.cpp
   XDNetplay/PokemonHubDialog.h
   XDNetplay/TeamEditorDialog.cpp
   XDNetplay/TeamEditorDialog.h
+  XDNetplay/TeamsPage.cpp
+  XDNetplay/TeamsPage.h
   XDNetplay/XDLauncherDialog.cpp
   XDNetplay/XDLauncherDialog.h
   XDNetplay/XDNetplayConfig.cpp

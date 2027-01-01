@@ -31,6 +31,8 @@ add_library(uicommon
   XDNetplay/Gen3Mon.h
   XDNetplay/Gen3Save.cpp
   XDNetplay/Gen3Save.h
+  XDNetplay/Gen3Sprites.cpp
+  XDNetplay/Gen3Sprites.h
   XDNetplay/Gen3Text.cpp
   XDNetplay/Gen3Text.h
   XDNetplay/MonFactory.cpp
@@ -41,10 +43,16 @@ add_library(uicommon
   XDNetplay/PartyBundle.h
   XDNetplay/SaveImport.cpp
   XDNetplay/SaveImport.h
+  XDNetplay/SampleTeams.cpp
+  XDNetplay/SampleTeams.h
   XDNetplay/ShowdownParser.cpp
   XDNetplay/ShowdownParser.h
   XDNetplay/TeamInjector.cpp
   XDNetplay/TeamInjector.h
+  XDNetplay/TeamView.cpp
+  XDNetplay/TeamView.h
+  XDNetplay/TrainerFaces.cpp
+  XDNetplay/TrainerFaces.h
   XDNetplay/UpdateCheck.cpp
   XDNetplay/UpdateCheck.h
   XDNetplay/Version.h

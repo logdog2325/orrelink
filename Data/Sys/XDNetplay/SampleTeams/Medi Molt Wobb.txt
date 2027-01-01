@@ -1,0 +1,57 @@
+THE BIZNESS (Raikou) @ Leftovers
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunderbolt
+- Crunch
+- Thunder Wave
+- Protect
+
+WONCE AGAIN (Medicham) (M) @ Black Belt
+Ability: Pure Power
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Brick Break
+- Shadow Ball
+- Fake Out
+- Protect
+
+DINNINIT (Wobbuffet) (M) @ Iapapa Berry
+Ability: Shadow Tag
+EVs: 4 HP / 252 Def / 252 SpD
+Impish Nature
+IVs: 0 Atk
+- Counter
+- Mirror Coat
+- Encore
+- Safeguard
+
+DOG EAT DOG (Metagross) @ Lum Berry
+Ability: Clear Body
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+ITZSOWEEZEE (Latias) (M) @ Cheri Berry
+Ability: Levitate
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Claw
+- Psychic
+- Light Screen
+- Protect
+
+SUNSHINE (Moltres) @ White Herb
+Ability: Pressure
+EVs: 60 HP / 252 SpA / 196 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Overheat
+- Will-O-Wisp
+- Hidden Power [Grass]
+- Protect

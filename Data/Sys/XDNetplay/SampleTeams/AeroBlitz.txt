@@ -1,0 +1,56 @@
+Atihu (Hariyama) (F) @ Iapapa Berry
+Ability: Guts
+EVs: 12 HP / 96 Atk / 152 Def / 220 SpD / 28 Spe
+Adamant Nature
+- Brick Break
+- Fake Out
+- Hidden Power [Ghost]
+- Helping Hand
+
+Good Girl (Marowak) (F) @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 176 Atk / 80 Spe
+Adamant Nature
+- Protect
+- Earthquake
+- Bonemerang
+- Return
+
+Stay Win(ning) (Starmie) @ Leftovers
+Ability: Natural Cure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Substitute
+- Ice Beam
+- Hydro Pump
+- Protect
+
+Rai King (Raikou) @ Lum Berry
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Thunderbolt
+- Crunch
+- Calm Mind
+
+Blay Zing (Moltres) @ White Herb
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Will-O-Wisp
+- Overheat
+- Hidden Power [Grass]
+- Protect
+
+Bad Girl (Aerodactyl) (F) @ Choice Band
+Ability: Rock Head
+EVs: 12 HP / 252 Atk / 64 SpD / 180 Spe
+Jolly Nature
+- Rock Slide
+- Hidden Power [Rock]
+- Double-Edge
+- Earthquake

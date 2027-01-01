@@ -1,0 +1,56 @@
+Metagross @ Quick Claw
+Ability: Clear Body
+EVs: 192 HP / 244 Atk / 72 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Protect
+- Explosion
+
+Latias @ Lum Berry
+Ability: Levitate
+EVs: 64 HP / 152 SpA / 40 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Claw
+- Reflect
+- Protect
+- Light Screen
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Detect
+- Substitute
+
+Snorlax (F) @ Leftovers
+Ability: Thick Fat
+EVs: 12 HP / 228 Atk / 228 Def / 40 Spe
+Adamant Nature
+- Return
+- Earthquake
+- Protect
+- Self-Destruct
+
+Starmie @ Mystic Water
+Ability: Natural Cure
+EVs: 188 SpA / 68 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Protect
+- Substitute
+
+Arcanine (F) @ White Herb
+Ability: Intimidate
+EVs: 68 HP / 252 SpA / 188 Spe
+Hasty Nature
+- Overheat
+- Charm
+- Protect
+- Extreme Speed

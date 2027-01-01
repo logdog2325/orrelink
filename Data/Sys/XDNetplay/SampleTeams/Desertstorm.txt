@@ -1,0 +1,59 @@
+Regirock @ Leftovers
+Ability: Clear Body
+EVs: 208 HP / 252 Atk / 32 SpD / 16 Spe
+Adamant Nature
+- Earthquake
+- Ancient Power
+- Explosion
+- Protect
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 44 HP / 220 SpA / 104 SpD / 140 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Detect
+- Hidden Power [Grass]
+- Substitute
+
+Moltres @ Salac Berry
+Ability: Pressure
+EVs: 16 HP / 60 SpA / 244 SpD / 188 Spe
+Calm Nature
+IVs: 2 Atk / 30 SpA
+- Protect
+- Hidden Power [Grass]
+- Overheat
+- Will-O-Wisp
+
+Regice @ Never-Melt Ice
+Ability: Clear Body
+Shiny: Yes
+EVs: 92 HP / 164 Atk / 252 SpA
+Quiet Nature
+- Ice Beam
+- Icy Wind
+- Protect
+- Explosion
+
+Latios @ Cheri Berry
+Ability: Levitate
+Shiny: Yes
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Claw
+- Psychic
+- Calm Mind
+- Protect
+
+Metagross @ Choice Band
+Ability: Clear Body
+Shiny: Yes
+EVs: 200 HP / 112 Atk / 136 SpD / 60 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Shadow Ball

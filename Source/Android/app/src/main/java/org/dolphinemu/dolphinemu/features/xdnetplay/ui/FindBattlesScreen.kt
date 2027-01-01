@@ -72,7 +72,7 @@ fun FindBattlesScreen(
             // Title bar
             SeaPanel(title = null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("XD NETPLAY", color = XDColors.TextAccent, fontWeight = FontWeight.Bold)
+                    Text("OrreLink", color = XDColors.TextAccent, fontWeight = FontWeight.Bold)
                     Text("  ✦  ", color = XDColors.TextDim)
                     Text("Find Battles", color = XDColors.TextPrimary)
                     Spacer(Modifier.weight(1f))
@@ -114,7 +114,7 @@ fun FindBattlesScreen(
                     }
 
                     state.error != null -> {
-                        Text(state.error, color = XDColors.Accent, fontSize = 14.sp)
+                        Text(state.error, color = XDColors.Warning, fontSize = 14.sp)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "Tap Refresh to try again.",
@@ -166,7 +166,7 @@ fun FindBattlesScreen(
                 SeaPanel(title = "STATUS") {
                     Text(
                         text = state.status,
-                        color = if (state.joining) XDColors.TextPrimary else XDColors.Accent,
+                        color = if (state.joining) XDColors.TextPrimary else XDColors.Warning,
                         fontSize = 13.sp
                     )
                 }
@@ -192,8 +192,8 @@ fun FindBattlesScreen(
                         checked = state.publishEnabled,
                         onCheckedChange = onPublishEnabledChange,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = XDColors.Accent,
-                            checkedTrackColor = XDColors.PanelLight,
+                            checkedThumbColor = XDColors.TextPrimary,
+                            checkedTrackColor = XDColors.Accent,
                             uncheckedThumbColor = XDColors.TextDim,
                             uncheckedTrackColor = XDColors.Panel
                         )
@@ -347,7 +347,7 @@ private fun SessionRow(session: LobbySession, enabled: Boolean, onClick: () -> U
 /** Tiny outlined pill; accent (yellow) marks locked sessions, plain marks in-game. */
 @Composable
 private fun Badge(text: String, accent: Boolean) {
-    val color = if (accent) XDColors.Accent else XDColors.TextDim
+    val color = if (accent) XDColors.Warning else XDColors.TextDim
     Text(
         text = text,
         color = color,
@@ -368,7 +368,7 @@ private fun PasswordDialog(
     var password by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF183454),
+        containerColor = XDColors.PanelSolid,
         title = { Text("Password required", color = XDColors.TextPrimary) },
         text = {
             Column {
@@ -390,7 +390,7 @@ private fun PasswordDialog(
         },
         confirmButton = {
             TextButton(onClick = { onSubmit(password) }, enabled = password.isNotEmpty()) {
-                Text("Join", color = XDColors.Accent)
+                Text("Join", color = XDColors.TextAccent)
             }
         },
         dismissButton = {
@@ -403,7 +403,7 @@ private fun PasswordDialog(
 private fun seaFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = XDColors.TextPrimary,
     unfocusedTextColor = XDColors.TextPrimary,
-    focusedBorderColor = XDColors.Accent,
-    unfocusedBorderColor = XDColors.PanelLight,
-    cursorColor = XDColors.Accent
+    focusedBorderColor = XDColors.TextAccent,
+    unfocusedBorderColor = XDColors.Outline,
+    cursorColor = XDColors.TextAccent
 )

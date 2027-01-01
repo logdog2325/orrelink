@@ -2,7 +2,11 @@
 
 package org.dolphinemu.dolphinemu.features.xdnetplay.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -19,8 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
+import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
 
 /**
  * One cosmetic battle-style selector: a dropdown over a BattleStyleBridge
@@ -62,6 +68,9 @@ fun BattleStyleDropdown(
             readOnly = true,
             enabled = enabled,
             singleLine = true,
+            leadingIcon = TeamsBridge.trainerFace(faceId(options, selectedId))?.let {
+                { Image(it, contentDescription = null, modifier = Modifier.size(64.dp, 48.dp)) }
+            },
             label = { Text(label) },
             supportingText = supportingText?.let { { Text(it) } },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
@@ -105,6 +114,15 @@ fun BattleStyleDropdown(
                 }
                 DropdownMenuItem(
                     text = { Text(optionLabel(option)) },
+                    leadingIcon = option.hasPortrait?.let {
+                        {
+                            Box(Modifier.size(112.dp, 84.dp)) {
+                                TeamsBridge.trainerFace(option.id)?.let { face ->
+                                    Image(face, contentDescription = null, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                    },
                     onClick = {
                         onSelected(option.id)
                         expanded = false
@@ -115,6 +133,10 @@ fun BattleStyleDropdown(
         }
     }
 }
+
+/** [id] in a model table, 0 in the music and location tables, which have no pictures. */
+private fun faceId(options: List<BattleStyleBridge.StyleOption>, id: Int): Int =
+    options.firstOrNull { it.id == id && it.hasPortrait == true }?.id ?: 0
 
 /** Display label for one option: the plain name, or "name (no portrait)" for
  *  a model the game ships no pre-battle bust for. */

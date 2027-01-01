@@ -67,7 +67,7 @@ fun TeamEditorScreen(
             // Title bar
             SeaPanel(title = null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("XD NETPLAY", color = XDColors.TextAccent, fontWeight = FontWeight.Bold)
+                    Text("OrreLink", color = XDColors.TextAccent, fontWeight = FontWeight.Bold)
                     Text("  ✦  ", color = XDColors.TextDim)
                     Text("Team Editor", color = XDColors.TextPrimary)
                     Spacer(Modifier.weight(1f))
@@ -146,8 +146,8 @@ fun TeamEditorScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = XDColors.TextPrimary,
                         unfocusedTextColor = XDColors.TextPrimary,
-                        focusedBorderColor = XDColors.Accent,
-                        unfocusedBorderColor = XDColors.PanelLight
+                        focusedBorderColor = XDColors.TextAccent,
+                        unfocusedBorderColor = XDColors.Outline
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -238,7 +238,7 @@ fun TeamEditorScreen(
                             it.startsWith("Skipped") || it.startsWith("Could not")
                         Text(
                             text = it,
-                            color = if (warn) XDColors.Accent else XDColors.TextDim,
+                            color = if (warn) XDColors.Warning else XDColors.TextDim,
                             fontSize = 13.sp
                         )
                     }
@@ -274,24 +274,7 @@ private fun MonRow(mon: Gen3Mon, names: DisplayNames?, selected: Boolean, onClic
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
-        // Monogram slot, pastel-tinted by species — gold-ringed and starred when shiny
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(40.dp)
-                .background(XDColors.pastelFor(mon.species), CircleShape)
-                .border(
-                    width = if (shiny) 2.dp else 1.dp,
-                    color = if (shiny) XDColors.Shiny else Color.White,
-                    shape = CircleShape
-                )
-        ) {
-            Text(
-                text = speciesName.take(1).uppercase(),
-                color = XDColors.ChipText,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        MonSprite(mon.species, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -328,7 +311,7 @@ private fun MonDetail(mon: Gen3Mon, names: DisplayNames?, onRemove: () -> Unit) 
     Spacer(Modifier.height(6.dp))
     Text(
         text = "EV total $evTotal / 510",
-        color = if (evTotal > 510) XDColors.Accent else XDColors.TextDim,
+        color = if (evTotal > 510) XDColors.Warning else XDColors.TextDim,
         fontSize = 12.sp
     )
     Spacer(Modifier.height(8.dp))
@@ -341,7 +324,7 @@ private fun MonDetail(mon: Gen3Mon, names: DisplayNames?, onRemove: () -> Unit) 
         )
     }
     Spacer(Modifier.height(8.dp))
-    TextButton(onClick = onRemove) { Text("Remove from party", color = XDColors.Accent) }
+    TextButton(onClick = onRemove) { Text("Remove from party", color = XDColors.TextAccent) }
 }
 
 @Composable
@@ -352,7 +335,7 @@ private fun StatBlock(labels: List<String>, stats: List<Int>, evs: List<Int>, iv
                 Text(label, color = XDColors.TextAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("${stats[i]}", color = XDColors.TextPrimary, fontSize = 15.sp)
                 Text("${evs[i]}", color = XDColors.TextDim, fontSize = 10.sp)
-                Text("${ivs[i]}", color = XDColors.PanelLight, fontSize = 10.sp)
+                Text("${ivs[i]}", color = XDColors.TextDim, fontSize = 10.sp)
             }
         }
     }
@@ -366,7 +349,7 @@ private fun ImportDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF183454),
+        containerColor = XDColors.PanelSolid,
         title = { Text("Import team", color = XDColors.TextPrimary) },
         text = {
             Column {
@@ -384,8 +367,8 @@ private fun ImportDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = XDColors.TextPrimary,
                         unfocusedTextColor = XDColors.TextPrimary,
-                        focusedBorderColor = XDColors.Accent,
-                        unfocusedBorderColor = XDColors.PanelLight
+                        focusedBorderColor = XDColors.TextAccent,
+                        unfocusedBorderColor = XDColors.Outline
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -393,7 +376,7 @@ private fun ImportDialog(onDismiss: () -> Unit, onImport: (String) -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank()) {
-                Text("Import", color = XDColors.Accent)
+                Text("Import", color = XDColors.TextAccent)
             }
         },
         dismissButton = {

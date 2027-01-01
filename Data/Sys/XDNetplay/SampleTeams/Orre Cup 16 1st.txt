@@ -1,0 +1,55 @@
+Snorlax (M) @ Leftovers
+Ability: Thick Fat
+EVs: 204 HP / 48 Atk / 192 Def / 56 SpD / 8 Spe
+Careful Nature
+- Return
+- Earthquake
+- Curse
+- Protect
+
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 72 HP / 176 Atk / 8 SpD / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Protect
+- Explosion
+
+Zapdos @ Salac Berry
+Ability: Pressure
+EVs: 192 HP / 4 Def / 56 SpA / 4 SpD / 252 Spe
+Modest Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Substitute
+- Detect
+
+Gengar (F) @ White Herb
+Ability: Levitate
+EVs: 232 HP / 8 Atk / 16 Def / 252 Spe
+Hasty Nature
+- Giga Drain
+- Fire Punch
+- Will-O-Wisp
+- Shadow Ball
+
+Latias @ Cheri Berry
+Ability: Levitate
+EVs: 200 HP / 56 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Breath
+- Light Screen
+- Reflect
+- Swagger
+
+Swampert (M) @ Quick Claw
+Ability: Torrent
+EVs: 252 HP / 16 Atk / 4 Def / 216 SpA / 4 SpD / 16 Spe
+Brave Nature
+- Hydro Pump
+- Earthquake
+- Ice Beam
+- Protect

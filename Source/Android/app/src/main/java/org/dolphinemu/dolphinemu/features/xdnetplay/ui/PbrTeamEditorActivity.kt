@@ -29,7 +29,6 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.pbr.PbrSave
 import org.dolphinemu.dolphinemu.features.xdnetplay.pbr.PbrSaveFile
 import org.dolphinemu.dolphinemu.features.xdnetplay.pbr.loadGen4Data
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
@@ -63,7 +62,7 @@ class PbrTeamEditorActivity : AppCompatActivity(), ThemeProvider {
         AfterDirectoryInitializationRunner().runWithLifecycle(this) { openSave() }
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 PbrTeamEditorScreen(
                     state = uiState,
                     onSelectProfile = { pickProfile(it) },

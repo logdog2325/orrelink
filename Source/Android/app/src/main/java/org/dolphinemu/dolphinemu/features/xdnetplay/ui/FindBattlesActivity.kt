@@ -31,7 +31,6 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.XdMatchmaker
 import org.dolphinemu.dolphinemu.services.GameFileCacheManager
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
@@ -72,7 +71,7 @@ class FindBattlesActivity : AppCompatActivity(), ThemeProvider {
         }
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 FindBattlesScreen(
                     initialized = initialized,
                     state = uiState,

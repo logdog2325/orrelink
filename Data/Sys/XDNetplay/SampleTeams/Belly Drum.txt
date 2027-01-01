@@ -1,0 +1,57 @@
+Charizard @ Salac Berry
+Ability: Blaze
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+IVs: 30 HP
+- Return
+- Substitute
+- Protect
+- Belly Drum
+
+Clefable (F) @ Bright Powder
+Ability: Cute Charm
+EVs: 252 HP / 200 Def / 56 SpD
+Calm Nature
+IVs: 0 Atk
+- Icy Wind
+- Sing
+- Protect
+- Follow Me
+
+Medicham @ White Herb
+Ability: Pure Power
+EVs: 232 HP / 96 Atk / 180 Spe
+Adamant Nature
+- Brick Break
+- Shadow Ball
+- Psych Up
+- Fake Out
+
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 84 HP / 248 Atk / 176 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Hidden Power [Rock]
+- Sludge Bomb
+
+Latios @ Petaya Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Ice Beam
+- Protect
+- Substitute
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Detect
+- Substitute

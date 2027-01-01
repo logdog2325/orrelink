@@ -1,0 +1,62 @@
+mish 1 (Metagross) @ Lum Berry
+Ability: Clear Body
+Shiny: Yes
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+mish 2 (Latios) @ Cheri Berry
+Ability: Levitate
+Shiny: Yes
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Dragon Claw
+- Calm Mind
+- Protect
+
+mish 3 (Zapdos) @ Magnet
+Ability: Pressure
+Shiny: Yes
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Substitute
+- Detect
+
+mish 4 (Alakazam) @ Bright Powder
+Ability: Inner Focus
+Shiny: Yes
+EVs: 136 HP / 120 Def / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Encore
+- Disable
+- Protect
+
+mish 5 (Swampert) (M) @ Leftovers
+Ability: Torrent
+Shiny: Yes
+EVs: 252 HP / 212 SpA / 44 SpD
+Quiet Nature
+- Hydro Pump
+- Earthquake
+- Ice Beam
+- Protect
+
+mish 6 (Snorlax) (F) @ Choice Band
+Ability: Thick Fat
+Shiny: Yes
+EVs: 252 Atk / 244 Def / 12 Spe
+Adamant Nature
+- Double-Edge
+- Shadow Ball
+- Earthquake
+- Self-Destruct

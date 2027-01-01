@@ -1,0 +1,56 @@
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Latios (M) @ Quick Claw
+Ability: Levitate
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Substitute
+- Protect
+- Ice Beam
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Hidden Power [Ghost]
+- Return
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Substitute
+- Detect
+
+big fist (Medicham) @ White Herb
+Ability: Pure Power
+EVs: 72 HP / 252 Atk / 184 Spe
+Jolly Nature
+- Fake Out
+- Brick Break
+- Shadow Ball
+- Protect
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 172 SpA / 84 SpD
+Modest Nature
+IVs: 0 Atk
+- Icy Wind
+- Ice Beam
+- Hydro Pump
+- Protect

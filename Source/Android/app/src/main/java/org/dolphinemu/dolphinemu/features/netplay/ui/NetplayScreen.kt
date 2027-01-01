@@ -78,6 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
+import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -2249,6 +2250,7 @@ private fun PreviewNetplayScreen() {
 private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: Boolean) {
     var names by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
     var picked by remember { mutableStateOf<String?>(null) }
+    var sample by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var nameDraft by remember { mutableStateOf("") }
@@ -2256,15 +2258,10 @@ private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: B
         Box(Modifier.weight(1f)) {
             OutlinedButton(
                 onClick = { menuOpen = true },
-                enabled = enabled && names.isNotEmpty(),
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    picked ?: stringResource(
-                        if (names.isEmpty()) R.string.xd_saved_teams_none
-                        else R.string.xd_saved_teams
-                    )
-                )
+                Text(picked ?: sample ?: stringResource(R.string.xd_saved_teams))
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 names.forEach { name ->
@@ -2273,8 +2270,24 @@ private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: B
                         onClick = {
                             menuOpen = false
                             picked = name
+                            sample = null
                             val text = SaveImportBridge.loadSavedTeam(name)
                             if (text.isNotEmpty()) onPick(text)
+                        }
+                    )
+                }
+                // The sample teams never become "picked", so Delete cannot reach them.
+                HorizontalDivider()
+                TeamsBridge.sampleTeams.forEach { team ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(stringResource(R.string.xd_sample_team, team.name, team.author))
+                        },
+                        onClick = {
+                            menuOpen = false
+                            picked = null
+                            sample = team.name
+                            onPick(team.text)
                         }
                     )
                 }
@@ -2283,7 +2296,7 @@ private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: B
         Spacer(Modifier.width(8.dp))
         TextButton(
             onClick = {
-                nameDraft = picked ?: ""
+                nameDraft = picked ?: sample ?: ""
                 naming = true
             },
             enabled = enabled && teamText.isNotBlank()

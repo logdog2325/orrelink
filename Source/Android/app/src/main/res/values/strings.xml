@@ -1083,7 +1083,7 @@ It can efficiently compress both junk data and encrypted Wii data.
     <string name="xd_role_waiting">Waiting</string>
     <string name="xd_role_watching">Watching</string>
     <string name="xd_saved_teams">Saved teams</string>
-    <string name="xd_saved_teams_none">No saved teams yet</string>
+    <string name="xd_sample_team">%1$s (sample, by %2$s)</string>
     <string name="xd_saved_team_save">Save team</string>
     <string name="xd_saved_team_delete">Delete</string>
     <string name="xd_saved_team_name">Team name</string>

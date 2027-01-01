@@ -3,13 +3,21 @@
 
 #include "DolphinQt/XDNetplay/XDStyleCombo.h"
 
+#include <map>
+#include <optional>
 #include <span>
 
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QIcon>
+#include <QLabel>
+#include <QPixmap>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
 
+#include "DolphinQt/XDNetplay/OrreStyle.h"
 #include "UICommon/XDNetplay/BattleCustomizer.h"
+#include "UICommon/XDNetplay/TrainerFaces.h"
 
 namespace XDNetplay::StyleCombo
 {
@@ -78,6 +86,48 @@ QString OptionLabel(Table table, const StyleOption& option)
     return Translate("%1 (no portrait)").arg(name);
   return name;
 }
+
+// The lists' rows, with the face larger than in the closed box.
+class FaceDelegate final : public QStyledItemDelegate
+{
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+  {
+    return QStyledItemDelegate::sizeHint(option, index) + QSize(0, OrreStyle::Px(6));
+  }
+
+protected:
+  void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override
+  {
+    QStyledItemDelegate::initStyleOption(option, index);
+    if (!option->icon.isNull())
+      option->decorationSize = QSize(OrreStyle::Px(64), OrreStyle::Px(48));
+  }
+};
+
+const std::map<int, QPixmap>& Faces(const std::string& disc_path)
+{
+  static std::string s_path;
+  static std::map<int, QPixmap> s_faces;
+  if (s_path != disc_path)
+  {
+    s_path = disc_path;
+    s_faces.clear();
+    const auto faces = TrainerFaces::OpenDisc(disc_path);
+    for (const StyleOption& option : BattleCustomizer::ModelTable())
+    {
+      const auto image = faces ? faces->Face(option.id) : std::nullopt;
+      if (!image)
+        continue;
+      const QImage view(reinterpret_cast<const uchar*>(image->argb.data()), image->width,
+                        image->height, QImage::Format_ARGB32);
+      s_faces.emplace(option.id, QPixmap::fromImage(view));
+    }
+  }
+  return s_faces;
+}
 }  // namespace
 
 void Populate(QComboBox* combo, Table table)
@@ -102,5 +152,48 @@ void SelectId(QComboBox* combo, int id)
   const QSignalBlocker blocker(combo);
   const int index = combo->findData(id);
   combo->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+QLabel* MakeFacePreview(int width)
+{
+  auto* const label = new QLabel;
+  label->setFixedSize(OrreStyle::Px(width), OrreStyle::Px(width * 3 / 4));
+  label->setAlignment(Qt::AlignCenter);
+  return label;
+}
+
+void ShowFaces(QComboBox* combo, QLabel* preview, const std::string& disc_path)
+{
+  const std::map<int, QPixmap>& faces = Faces(disc_path);
+  for (int i = 0; i < combo->count(); ++i)
+  {
+    const auto face = faces.find(combo->itemData(i).toInt());
+    combo->setItemIcon(i, face == faces.end() ? QIcon() : QIcon(face->second));
+  }
+  // Small in the closed box, which keeps its height, and larger in the list.
+  combo->setIconSize(faces.empty() ? QSize(0, 0) : QSize(OrreStyle::Px(28), OrreStyle::Px(21)));
+  if (!dynamic_cast<FaceDelegate*>(combo->itemDelegate()))
+    combo->setItemDelegate(new FaceDelegate(combo));
+
+  const auto show = [combo, preview](int index) {
+    const int id = combo->itemData(index).toInt();
+    const qreal ratio = preview->devicePixelRatioF();
+    const QPixmap face = combo->itemIcon(index).pixmap(QSize(200, 150));
+    if (!face.isNull())
+    {
+      QPixmap scaled =
+          face.scaled(preview->size() * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      scaled.setDevicePixelRatio(ratio);
+      preview->setPixmap(scaled);
+    }
+    else
+    {
+      preview->setText(id == 0 ? QString() : Translate("No picture on the disc"));
+    }
+  };
+  QObject::disconnect(combo, nullptr, preview, nullptr);
+  QObject::connect(combo, &QComboBox::highlighted, preview, show);
+  QObject::connect(combo, &QComboBox::currentIndexChanged, preview, show);
+  show(combo->currentIndex());
 }
 }  // namespace XDNetplay::StyleCombo

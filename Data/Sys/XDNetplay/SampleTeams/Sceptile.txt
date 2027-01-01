@@ -1,0 +1,56 @@
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 176 HP / 252 Atk / 80 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Thunder Wave
+- Detect
+
+Starmie @ Bright Powder
+Ability: Natural Cure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Psychic
+- Swagger
+- Protect
+
+Arcanine (F) @ White Herb
+Ability: Intimidate
+EVs: 124 HP / 232 SpA / 152 Spe
+Modest Nature
+- Overheat
+- Extreme Speed
+- Helping Hand
+- Protect
+
+Sceptile (M) @ Scope Lens
+Ability: Overgrow
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Leaf Blade
+- Crunch
+- Substitute
+- Protect
+
+Snorlax (F) @ Choice Band
+Ability: Thick Fat
+EVs: 24 HP / 252 Atk / 216 Def / 16 Spe
+Adamant Nature
+- Return
+- Facade
+- Earthquake
+- Shadow Ball

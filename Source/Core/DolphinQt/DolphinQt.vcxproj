@@ -251,9 +251,11 @@
     <ClCompile Include="Translation.cpp" />
     <ClCompile Include="Updater.cpp" />
     <ClCompile Include="WiiUpdate.cpp" />
+    <ClCompile Include="XDNetplay\OrreStyle.cpp" />
     <ClCompile Include="XDNetplay\PbrLauncherDialog.cpp" />
     <ClCompile Include="XDNetplay\PokemonHubDialog.cpp" />
     <ClCompile Include="XDNetplay\TeamEditorDialog.cpp" />
+    <ClCompile Include="XDNetplay\TeamsPage.cpp" />
     <ClCompile Include="XDNetplay\XDLauncherDialog.cpp" />
     <ClCompile Include="XDNetplay\XDNetplayConfig.cpp" />
     <ClCompile Include="XDNetplay\XDStyleCombo.cpp" />
@@ -294,6 +296,7 @@
     <ClInclude Include="TAS\TASSlider.h" />
     <ClInclude Include="Translation.h" />
     <ClInclude Include="WiiUpdate.h" />
+    <ClInclude Include="XDNetplay\OrreStyle.h" />
     <ClInclude Include="XDNetplay\XDNetplayConfig.h" />
     <ClInclude Include="XDNetplay\XDStyleCombo.h" />
     <QtMoc Include="AboutDialog.h" />
@@ -476,6 +479,7 @@
     <QtMoc Include="XDNetplay\PbrLauncherDialog.h" />
     <QtMoc Include="XDNetplay\PokemonHubDialog.h" />
     <QtMoc Include="XDNetplay\TeamEditorDialog.h" />
+    <QtMoc Include="XDNetplay\TeamsPage.h" />
     <QtMoc Include="XDNetplay\XDLauncherDialog.h" />
   </ItemGroup>
   <ItemGroup>

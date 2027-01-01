@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <string>
+
 #include <QString>
 
 class QComboBox;
+class QLabel;
 
 // Battle Style dropdowns (trainer model, battle music, battle location), built
 // from BattleCustomizer's tables. Shared by the launcher's Battle Style group
@@ -34,4 +37,10 @@ void Populate(QComboBox* combo, Table table);
 // lands on index 0, "Game default". The combo's signals are blocked while it
 // does, so a persist-on-change connection does not fire for a prefill.
 void SelectId(QComboBox* combo, int id);
+
+// Trainer faces from the player's own XD disc: one beside each name in the list, and the
+// highlighted one large in `preview`, which is created with MakeFacePreview. Without a readable
+// disc both stay empty. May be called again when the disc changes.
+void ShowFaces(QComboBox* combo, QLabel* preview, const std::string& disc_path);
+QLabel* MakeFacePreview(int width = 200);
 }  // namespace XDNetplay::StyleCombo

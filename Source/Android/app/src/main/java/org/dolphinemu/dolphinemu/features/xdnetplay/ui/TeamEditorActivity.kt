@@ -30,7 +30,6 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.gen3.MonFactory
 import org.dolphinemu.dolphinemu.features.xdnetplay.gen3.SaveNaming
 import org.dolphinemu.dolphinemu.features.xdnetplay.gen3.ShowdownParser
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
@@ -57,9 +56,11 @@ class TeamEditorActivity : AppCompatActivity(), ThemeProvider {
             SaveImportBridge.healLeftoverSession()
         }
         reload(TeamRole.HOST)
+        // "Use this team" on the Teams page. Once only: a rotation must not import it again.
+        if (savedInstanceState == null) intent.getStringExtra(EXTRA_TEAM)?.let { useTeam(it) }
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 TeamEditorScreen(
                     state = uiState,
                     names = if (uiState.ready) repo.displayNames() else null,
@@ -156,6 +157,18 @@ class TeamEditorActivity : AppCompatActivity(), ThemeProvider {
         }
     }
 
+    /** Imports [text] and saves at once, unless a Pokémon had to be skipped. */
+    private fun useTeam(text: String) {
+        if (!uiState.ready) return
+        val result = repo.importShowdown(text, uiState.trainerName)
+        applyImport(result)
+        if (result.firstOrNull()?.startsWith("Imported") == true &&
+            result.none { it.startsWith("Skipped") }
+        ) {
+            saveTeam()
+        }
+    }
+
     private fun applyImport(result: List<String>) {
         uiState = uiState.copy(
             party = repo.party.toList(),
@@ -230,9 +243,14 @@ class TeamEditorActivity : AppCompatActivity(), ThemeProvider {
 
     companion object {
         @JvmStatic
-        fun launch(context: Context) {
-            context.startActivity(Intent(context, TeamEditorActivity::class.java))
+        @JvmOverloads
+        fun launch(context: Context, team: String? = null) {
+            context.startActivity(
+                Intent(context, TeamEditorActivity::class.java).putExtra(EXTRA_TEAM, team)
+            )
         }
+
+        private const val EXTRA_TEAM = "team"
     }
 }
 

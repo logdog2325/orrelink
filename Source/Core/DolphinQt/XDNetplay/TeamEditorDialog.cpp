@@ -4,30 +4,27 @@
 #include "DolphinQt/XDNetplay/TeamEditorDialog.h"
 
 #include <algorithm>
-#include <thread>
 #include <utility>
 
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QGridLayout>
 #include <QGuiApplication>
-#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
-#include <QPointer>
 #include <QPushButton>
-#include <QRegularExpression>
-#include <QShowEvent>
-#include <QUrl>
-#include <QHBoxLayout>
 #include <QScreen>
+#include <QShowEvent>
+#include <QSignalBlocker>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "Common/Config/Config.h"
 #include "Common/FileUtil.h"
-#include "Common/HttpRequest.h"
 #include "Common/IOFile.h"
 #include "Common/StringUtil.h"
 
@@ -36,8 +33,9 @@
 #include "Core/NetPlayProto.h"
 
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
-#include "DolphinQt/QtUtils/QueueOnObject.h"
 #include "DolphinQt/Settings.h"
+#include "DolphinQt/XDNetplay/OrreStyle.h"
+#include "DolphinQt/XDNetplay/TeamsPage.h"
 
 #include "UICommon/XDNetplay/DisposableSave.h"
 #include "UICommon/XDNetplay/FormatRules.h"
@@ -49,21 +47,6 @@ using namespace XDNetplay;
 
 namespace
 {
-// A word-wrapped explanatory line that can never be squashed below its text.
-// QLabel::minimumSizeHint() for a wrapping label is ONE line tall, so with the
-// default Preferred policy a window shorter than the layout's preferred height
-// shrinks the note's row and the text paints clipped (the field report: "have
-// to stretch the window to read it"). Minimum/Minimum -- the pattern upstream
-// uses in ConvertDialog and AchievementBox -- makes the layout's minimum equal
-// the wrapped sizeHint instead, so it wraps correctly at any window size.
-QLabel* MakeNoteLabel(const QString& text)
-{
-  auto* label = new QLabel(text);
-  label->setWordWrap(true);
-  label->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
-  return label;
-}
-
 // Read a whole binary file; empty vector + false on failure.
 bool ReadFileBytes(const std::string& path, std::vector<u8>* out)
 {
@@ -85,12 +68,9 @@ TeamEditorDialog::TeamEditorDialog(QWidget* parent) : QDialog(parent)
 
 void TeamEditorDialog::CreateMainLayout()
 {
-  auto* layout = new QVBoxLayout;
-
-  auto* top_layout = new QGridLayout;
   m_role_combo = new QComboBox;
-  m_role_combo->addItem(tr("Host — GBA port 2"));
-  m_role_combo->addItem(tr("Guest — GBA port 3"));
+  m_role_combo->addItem(tr("Your save (GBA port 2)"));
+  m_role_combo->addItem(tr("Guest slot (GBA port 3)"));
 
   // Trainer name: 7 characters is the hard Gen 3 limit, so the field enforces
   // it rather than letting someone type a name that would be silently cut.
@@ -98,28 +78,34 @@ void TeamEditorDialog::CreateMainLayout()
   m_trainer_name_edit->setMaxLength(static_cast<int>(EmeraldSave::TRAINER_NAME_LEN));
   m_trainer_name_edit->setPlaceholderText(tr("Trainer name"));
 
-  m_trainer_label = new QLabel(QString());
+  m_trainer_label = OrreStyle::MakeNote(QString());
   // Which slot matters where is the #1 point of confusion for joiners, so it
   // is said right under the selector: JOINING a room only ever sends the
   // HOST slot's party (the Submit Team sheet's "Use my save" reads GBA port
   // 2); the Guest slot is the fallback team for rooms YOU host, plus solo.
-  auto* role_note = MakeNoteLabel(
-      tr("Host — GBA port 2: your team when you host, and what \"Use my save\" sends when you "
-         "join.\nGuest — GBA port 3: played by a joiner who submits no team, and in solo play. "
-         "Not used when you join."));
-  top_layout->addWidget(new QLabel(tr("Editing team for:")), 0, 0);
-  top_layout->addWidget(m_role_combo, 0, 1);
-  top_layout->addWidget(role_note, 1, 0, 1, 2);
-  top_layout->addWidget(new QLabel(tr("Trainer name (max 7):")), 2, 0);
-  top_layout->addWidget(m_trainer_name_edit, 2, 1);
-  top_layout->addWidget(m_trainer_label, 3, 0, 1, 2);
-  top_layout->setColumnStretch(1, 1);
-  layout->addLayout(top_layout);
+  auto* role_note = OrreStyle::MakeNote(
+      tr("Your save: your team when you host, and what \"Use my save\" sends when you join.\n"
+         "Guest slot: for solo play, or a joiner who submits no team."));
 
-  auto* party_box = new QGroupBox(tr("Party"));
-  auto* party_layout = new QVBoxLayout;
+  QVBoxLayout* save_layout;
+  QFrame* const save_panel = OrreStyle::MakePanel(tr("Save"), &save_layout);
+  auto* form = new QGridLayout;
+  form->setHorizontalSpacing(OrreStyle::Px(14));
+  form->setVerticalSpacing(OrreStyle::Px(8));
+  form->addWidget(new QLabel(tr("Editing")), 0, 0);
+  form->addWidget(m_role_combo, 0, 1);
+  form->addWidget(new QLabel(tr("Trainer name (max 7)")), 1, 0);
+  form->addWidget(m_trainer_name_edit, 1, 1);
+  form->setColumnStretch(1, 1);
+  save_layout->addLayout(form);
+  save_layout->addWidget(m_trainer_label);
+  save_layout->addWidget(role_note);
+
+  QVBoxLayout* party_layout;
+  QFrame* const party_panel = OrreStyle::MakePanel(tr("Party"), &party_layout);
   m_party_list = new QListWidget;
-  m_remove_button = new NonDefaultQPushButton(tr("Remove Selected"));
+  m_party_list->setIconSize(QSize(OrreStyle::Px(36), OrreStyle::Px(36)));
+  m_remove_button = new NonDefaultQPushButton(tr("Remove selected"));
   // Optional convenience for the level-100 formats: bump every under-level
   // mon to Lv 100 (RAISE only -- never lowers, which would break legality).
   // Shown/enabled only when the local Format pick is a level-100 format
@@ -131,41 +117,57 @@ void TeamEditorDialog::CreateMainLayout()
   auto* party_buttons = new QHBoxLayout;
   party_buttons->addWidget(m_remove_button);
   party_buttons->addWidget(m_raise_button);
-  party_layout->addWidget(m_party_list);
+  party_buttons->addStretch(1);
+  party_layout->addWidget(m_party_list, 1);
   party_layout->addLayout(party_buttons);
-  party_box->setLayout(party_layout);
-  layout->addWidget(party_box);
 
-  auto* import_box = new QGroupBox(tr("Import"));
-  auto* import_layout = new QVBoxLayout;
+  QVBoxLayout* import_layout;
+  QFrame* const import_panel = OrreStyle::MakePanel(tr("Import a team"), &import_layout);
   m_paste_edit = new QPlainTextEdit;
+  m_paste_edit->setTabChangesFocus(true);
   m_paste_edit->setPlaceholderText(
       tr("Paste a Showdown team export or a pokepast.es link here.\n"
          "Importing replaces the whole party (up to 6)."));
   m_import_button = new NonDefaultQPushButton(tr("Import"));
-  import_layout->addWidget(m_paste_edit);
-  import_layout->addWidget(m_import_button);
-  import_box->setLayout(import_layout);
-  layout->addWidget(import_box);
+  import_layout->addWidget(m_paste_edit, 1);
+  import_layout->addWidget(m_import_button, 0, Qt::AlignLeft);
 
-  auto* action_layout = new QGridLayout;
-  m_save_button = new NonDefaultQPushButton(tr("Save Team (verified)"));
+  m_log_label = OrreStyle::MakeNote(QString());
+
+  auto* content = new QWidget;
+  auto* grid = new QGridLayout(content);
+  grid->setContentsMargins(0, 0, 0, 0);
+  grid->setSpacing(OrreStyle::Px(16));
+  grid->addWidget(save_panel, 0, 0);
+  grid->addWidget(import_panel, 1, 0);
+  grid->addWidget(party_panel, 0, 1, 2, 1);
+  grid->addWidget(m_log_label, 2, 0, 1, 2);
+  grid->setRowStretch(1, 1);
+  grid->setColumnStretch(0, 1);
+  grid->setColumnStretch(1, 1);
+
+  m_save_button = new NonDefaultQPushButton(tr("Save team"));
+  m_save_button->setToolTip(tr("Written, read back and checked. The old save is kept as a .bak."));
+  OrreStyle::MakePrimary(m_save_button);
   m_show_folder_button = new NonDefaultQPushButton(tr("Show save in folder"));
-  action_layout->addWidget(m_save_button, 0, 0);
-  action_layout->addWidget(m_show_folder_button, 0, 1);
-  layout->addLayout(action_layout);
+  auto* close_button = new NonDefaultQPushButton(tr("Close"));
+  connect(close_button, &QPushButton::clicked, this, &QDialog::close);
 
-  m_log_label = new QLabel(QString());
-  m_log_label->setWordWrap(true);
-  layout->addWidget(m_log_label);
+  auto* backdrop = new OrreStyle::Backdrop;
+  auto* backdrop_layout = new QVBoxLayout(backdrop);
+  backdrop_layout->setContentsMargins(0, 0, 0, 0);
+  backdrop_layout->addWidget(OrreStyle::MakePage(
+      tr("GBA saves"), content, {m_save_button, m_show_folder_button, nullptr, close_button}));
+  auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->addWidget(backdrop);
 
-  setLayout(layout);
-  // Never narrower than the wrapped notes' minimum width (MakeNoteLabel); never
-  // taller than the screen's working area minus window chrome (720-px displays).
+  // Never narrower than the wrapped notes' minimum width; never taller than the
+  // screen's working area minus window chrome (720-px displays).
   const QRect avail =
       (screen() ? screen() : QGuiApplication::primaryScreen())->availableGeometry();
-  resize(std::max(520, minimumSizeHint().width()),
-         std::max(minimumSizeHint().height(), std::min(640, avail.height() - 48)));
+  resize(std::max(OrreStyle::Px(920), minimumSizeHint().width()),
+         std::max(minimumSizeHint().height(), std::min(OrreStyle::Px(660), avail.height() - 48)));
 }
 
 void TeamEditorDialog::ConnectWidgets()
@@ -250,7 +252,7 @@ void TeamEditorDialog::ReloadForRole()
   // and between battles, which is exactly when the game is not running.
   if (device == 2 && Settings::Instance().GetNetPlayServer())
   {
-    SetMessages({tr("The guest slot is hidden while you are hosting — it holds your opponent's "
+    SetMessages({tr("The guest slot is hidden while you are hosting. It holds your opponent's "
                     "submitted team. Close the room to see your own team here again.")});
     RefreshPartyList();
     return;
@@ -273,7 +275,7 @@ void TeamEditorDialog::ReloadForRole()
     rom = Config::Get(Config::MAIN_GBA_ROM_PATHS[device == 1 ? 2 : 1]);
   if (rom.empty() || !File::Exists(rom))
   {
-    SetMessages({tr("No Emerald ROM configured — run the launcher checklist first.")});
+    SetMessages({tr("No Emerald ROM configured. Run the launcher checklist first.")});
     RefreshPartyList();
     return;
   }
@@ -295,7 +297,7 @@ void TeamEditorDialog::ReloadForRole()
       RefreshPartyList();
       return;
     }
-    messages << tr("No save yet — starting from the bundled template");
+    messages << tr("No save yet, starting from the bundled template");
   }
 
   auto parsed = EmeraldSave::Create(std::move(bytes), &error);
@@ -387,11 +389,13 @@ void TeamEditorDialog::RefreshPartyList()
     const QString species_name = species_it != m_species_names.end() ?
                                      species_it->second :
                                      tr("Species %1").arg(mon.species);
-    m_party_list->addItem(tr("%1  (%2)  Lv.%3  %4")
-                              .arg(QString::fromStdString(mon.GetNickname()))
-                              .arg(species_name)
-                              .arg(mon.level)
-                              .arg(QString::fromUtf8(mon.GetNatureName())));
+    const QString text = tr("%1  (%2)  Lv.%3  %4")
+                             .arg(QString::fromStdString(mon.GetNickname()))
+                             .arg(species_name)
+                             .arg(mon.level)
+                             .arg(QString::fromUtf8(mon.GetNatureName()));
+    const QImage icon = OrreStyle::Icon(static_cast<int>(mon.species));
+    m_party_list->addItem(new QListWidgetItem(QIcon(QPixmap::fromImage(icon)), text));
   }
   // The raise-to-100 action only makes sense for a level-100 format, and only
   // when at least one mon is actually below 100 (never a level-DOWN).
@@ -429,44 +433,21 @@ void TeamEditorDialog::OnImport()
     return;
   }
 
-  // A pokepast.es link is fetched (its /raw endpoint is the plain export) on
-  // a worker thread; the result is marshalled back to the GUI thread.
-  const QRegularExpression pokepaste_re(
-      QStringLiteral("^https?://pokepast\\.es/[A-Za-z0-9]+"));
-  const QRegularExpressionMatch match = pokepaste_re.match(text);
-  if (!match.hasMatch())
+  const std::string link = FindPokepasteLink(text);
+  if (link.empty())
   {
     ApplyImportText(text.toStdString());
     return;
   }
-
-  const std::string url = match.captured(0).toStdString() + "/raw";
-  SetMessages({tr("Fetching %1…").arg(match.captured(0))});
+  SetMessages({tr("Fetching %1…").arg(QString::fromStdString(link))});
   m_fetching = true;
-  // QPointer, not a raw this: the worker outlives the dialog if Dolphin quits
-  // mid-fetch, and QueueOnObject on a destroyed receiver is undefined.
-  QPointer<TeamEditorDialog> self(this);
-  std::thread([self, url] {
-    Common::HttpRequest request;
-    // pokepast.es answers the bare paste URL with a 301 to its canonical form.
-    request.FollowRedirects();
-    Common::HttpRequest::Response response = request.Get(url);
-    if (!self)
-      return;
-    // QueueOnObject takes a raw receiver; the QPointer copy inside the lambda
-    // is what guards the deferred call.
-    QueueOnObject(self.data(), [self, response = std::move(response)] {
-      if (!self)
-        return;
-      self->m_fetching = false;
-      if (!response)
-      {
-        self->SetMessages({tr("Could not fetch the paste (network error).")});
-        return;
-      }
-      self->ApplyImportText(std::string(response->begin(), response->end()));
-    });
-  }).detach();
+  FetchPokepaste(this, link, [this](const std::optional<std::string>& fetched) {
+    m_fetching = false;
+    if (fetched)
+      ApplyImportText(*fetched);
+    else
+      SetMessages({tr("Could not fetch the paste (network error).")});
+  });
 }
 
 QString TeamEditorDialog::FormatComplianceNote() const
@@ -524,12 +505,12 @@ bool TeamEditorDialog::ApplyTrainerName(std::string* error)
   return true;
 }
 
-void TeamEditorDialog::ApplyImportText(const std::string& text)
+bool TeamEditorDialog::ApplyImportText(const std::string& text)
 {
   if (!m_save || !m_data)
   {
     SetMessages({tr("No save loaded.")});
-    return;
+    return false;
   }
 
   // Commit the typed trainer name FIRST: MonFactory::Build stamps each mon's
@@ -538,24 +519,25 @@ void TeamEditorDialog::ApplyImportText(const std::string& text)
   std::string name_error;
   if (!ApplyTrainerName(&name_error))
   {
-    SetMessages({tr("Nothing imported — trainer name: %1")
-                     .arg(QString::fromStdString(name_error))});
-    return;
+    SetMessages({tr("Nothing imported. Trainer name: %1").arg(QString::fromStdString(name_error))});
+    return false;
   }
 
   const std::vector<ShowdownSet> sets = ShowdownParser::ParseTeam(text);
   if (sets.empty())
   {
     SetMessages({tr("Nothing recognizable in that paste.")});
-    return;
+    return false;
   }
 
   QStringList messages;
+  bool complete = true;
   std::vector<Gen3Mon> built;
   for (const ShowdownSet& set : sets)
   {
     if (built.size() == EmeraldSave::PARTY_MAX)
     {
+      complete = false;
       messages << tr("Skipped %1: party is full").arg(QString::fromStdString(set.species));
       continue;
     }
@@ -568,6 +550,7 @@ void TeamEditorDialog::ApplyImportText(const std::string& text)
     }
     else
     {
+      complete = false;
       messages << tr("Skipped %1: %2")
                       .arg(QString::fromStdString(set.species))
                       .arg(QString::fromStdString(error));
@@ -585,6 +568,7 @@ void TeamEditorDialog::ApplyImportText(const std::string& text)
   }
   SetMessages(messages);
   RefreshPartyList();
+  return complete;
 }
 
 void TeamEditorDialog::OnRemoveSelected()
@@ -611,12 +595,12 @@ void TeamEditorDialog::OnRaiseToLevel100()
   RefreshPartyList();
 }
 
-void TeamEditorDialog::OnSave()
+bool TeamEditorDialog::OnSave()
 {
   if (!m_save || m_save_path.empty())
   {
     SetMessages({tr("No save loaded.")});
-    return;
+    return false;
   }
   // The room may have opened after this dialog last loaded (showEvent is the
   // only reload). Writing the guest slot now would overwrite the opponent's
@@ -627,26 +611,26 @@ void TeamEditorDialog::OnSave()
     // Both ports: the guest slot may hold the opponent's submitted team, and
     // the host slot holds the session's privacy disposable when the save is an
     // import -- writing either mid-room is wrong in a different way.
-    SetMessages({tr("NOT saved — the team editor is locked while a netplay room is open.")});
-    return;
+    SetMessages({tr("NOT saved. The team editor is locked while a netplay room is open.")});
+    return false;
   }
   // Name before party: WriteParty serializes the mons as they stand, and
   // ApplyTrainerName is what brings their OT names in line with a rename.
   std::string error;
   if (!ApplyTrainerName(&error))
   {
-    SetMessages({tr("NOT saved — trainer name: %1").arg(QString::fromStdString(error))});
-    return;
+    SetMessages({tr("NOT saved. trainer name: %1").arg(QString::fromStdString(error))});
+    return false;
   }
   if (!m_save->WriteParty(m_party))
   {
     SetMessages({tr("Party is larger than 6.")});
-    return;
+    return false;
   }
   if (!VerifiedWriteSaveFile(m_save_path, *m_save, &error))
   {
-    SetMessages({tr("NOT saved — %1").arg(QString::fromStdString(error))});
-    return;
+    SetMessages({tr("NOT saved. %1").arg(QString::fromStdString(error))});
+    return false;
   }
   QStringList messages{
       tr("Saved %1 Pokémon as %2 to %3 (verified; previous save backed up as .bak)")
@@ -658,6 +642,36 @@ void TeamEditorDialog::OnSave()
   if (const QString note = FormatComplianceNote(); !note.isEmpty())
     messages << note;
   SetMessages(messages);
+  return true;
+}
+
+bool TeamEditorDialog::UseTeam(const std::string& text, QString* message)
+{
+  XDNetplay::DisposableSave::HealLeftoverSession();
+  {
+    const QSignalBlocker blocker(m_role_combo);
+    m_role_combo->setCurrentIndex(0);
+  }
+  ReloadForRole();
+  // Without a save this is ReloadForRole's own reason (no ROM, a room is open, ...).
+  if (!m_save)
+  {
+    *message = m_log_label->text();
+    return false;
+  }
+  if (!ApplyImportText(text))
+  {
+    *message = tr("Your save was not changed.\n%1").arg(m_log_label->text());
+    ReloadForRole();
+    return false;
+  }
+  if (!OnSave())
+  {
+    *message = m_log_label->text();
+    return false;
+  }
+  *message = tr("This team is now on your GBA save.");
+  return true;
 }
 
 void TeamEditorDialog::OnShowInFolder()

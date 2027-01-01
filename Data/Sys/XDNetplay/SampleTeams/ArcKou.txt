@@ -1,0 +1,56 @@
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Protect
+- Explosion
+- Meteor Mash
+- Earthquake
+
+Latias (F) @ Cheri Berry
+Ability: Levitate
+EVs: 112 HP / 144 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Swagger
+- Thunder Wave
+- Dragon Claw
+
+Raikou @ Magnet
+Ability: Pressure
+EVs: 112 Def / 144 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Calm Mind
+- Thunderbolt
+- Crunch
+
+Snorlax @ Choice Band
+Ability: Thick Fat
+EVs: 252 Atk / 244 Def / 12 Spe
+Adamant Nature
+- Self-Destruct
+- Return
+- Shadow Ball
+- Earthquake
+
+Arcanine @ White Herb
+Ability: Intimidate
+EVs: 240 HP / 36 SpA / 176 SpD / 56 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Helping Hand
+- Overheat
+- Crunch
+
+Gengar @ Salac Berry
+Ability: Levitate
+EVs: 240 HP / 40 Def / 8 SpA / 192 SpD / 28 Spe
+Calm Nature
+- Skill Swap
+- Explosion
+- Fire Punch
+- Ice Punch

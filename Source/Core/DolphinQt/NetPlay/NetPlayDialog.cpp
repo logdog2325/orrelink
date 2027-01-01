@@ -80,6 +80,7 @@
 
 #include "UICommon/DiscordPresence.h"
 #include "UICommon/GameFile.h"
+#include "UICommon/UICommon.h"
 #include "UICommon/XDNetplay/BattleCustomizer.h"
 #include "UICommon/XDNetplay/DisposableSave.h"
 #include "UICommon/XDNetplay/FormatRules.h"
@@ -87,9 +88,9 @@
 #include "UICommon/XDNetplay/Gen3Save.h"
 #include "UICommon/XDNetplay/MultiStart.h"
 #include "UICommon/XDNetplay/PartyBundle.h"
+#include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/ShowdownParser.h"
 #include "UICommon/XDNetplay/TeamInjector.h"
-#include "UICommon/UICommon.h"
 
 #include "VideoCommon/NetPlayChatUI.h"
 #include "VideoCommon/NetPlayGolfUI.h"
@@ -129,6 +130,18 @@ QString PokepasteLink(const QString& text)
   return match.hasMatch() ? match.captured(0) : QString();
 }
 }  // namespace
+
+// The player's own XD disc, for the trainer pictures; empty without one.
+static std::string FindXdDiscPath(const GameListModel& games)
+{
+  for (int i = 0; i < games.rowCount(QModelIndex()); ++i)
+  {
+    const auto game = games.GetGameFile(i);
+    if (game && XDNetplay::IsXdGameId(game->GetGameID()))
+      return game->GetFilePath();
+  }
+  return {};
+}
 
 NetPlayDialog::NetPlayDialog(const GameListModel& game_list_model,
                              StartGameCallback start_game_callback, QWidget* parent)
@@ -765,11 +778,14 @@ QString NetPlayDialog::WatchOnlyToolTip(bool multi, bool host_watching)
             "during a battle applies to the next one.");
 }
 
+// Item data of a sample team in the saved-teams list: its name.
+static constexpr int SAMPLE_TEAM_ROLE = Qt::UserRole + 1;
+
 QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* team_edit)
 {
   auto* row = new QHBoxLayout;
   auto* combo = new QComboBox(dialog);
-  combo->setToolTip(tr("Teams you saved on this device. Picking one only fills the box."));
+  combo->setToolTip(tr("Your saved teams, then the sample teams. Picking one only fills the box."));
   auto* save_button = new QPushButton(tr("Save Team As..."), dialog);
   save_button->setAutoDefault(false);
   save_button->setToolTip(tr("Keep the team in the box on this device, under a name."));
@@ -781,15 +797,31 @@ QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* t
     combo->addItem(tr("Saved teams..."), QString());
     for (const std::string& name : XDNetplay::ListSavedTeams())
       combo->addItem(QString::fromStdString(name), QString::fromStdString(name));
+    // The sample teams follow under their own line. They carry no name as data, so nothing here
+    // can replace or delete them.
+    combo->insertSeparator(combo->count());
+    for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams())
+    {
+      combo->addItem(
+          tr("%1 (sample, by %2)")
+              .arg(QString::fromStdString(team.name), QString::fromStdString(team.author)));
+      combo->setItemData(combo->count() - 1, QString::fromStdString(team.name), SAMPLE_TEAM_ROLE);
+    }
     const int index = select.isEmpty() ? 0 : combo->findData(select);
     combo->setCurrentIndex(index > 0 ? index : 0);
-    delete_button->setEnabled(combo->currentIndex() > 0);
+    delete_button->setEnabled(!combo->currentData().toString().isEmpty());
   };
   refill(QString());
   connect(combo, &QComboBox::activated, dialog, [combo, team_edit, delete_button](int index) {
-    delete_button->setEnabled(index > 0);
+    delete_button->setEnabled(!combo->itemData(index).toString().isEmpty());
     if (index <= 0)
       return;
+    if (const XDNetplay::SampleTeam* const sample = XDNetplay::FindSampleTeam(
+            combo->itemData(index, SAMPLE_TEAM_ROLE).toString().toStdString()))
+    {
+      team_edit->setPlainText(QString::fromStdString(sample->text));
+      return;
+    }
     if (const auto text = XDNetplay::LoadSavedTeam(combo->itemData(index).toString().toStdString()))
       team_edit->setPlainText(QString::fromStdString(*text));
   });
@@ -818,9 +850,9 @@ QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* t
     refill(QString::fromStdString(stored));
   });
   connect(delete_button, &QPushButton::clicked, dialog, [dialog, combo, refill] {
-    if (combo->currentIndex() <= 0)
-      return;
     const QString name = combo->currentData().toString();
+    if (name.isEmpty())
+      return;
     if (ModalMessageBox::question(dialog, tr("Delete Saved Team"),
                                   tr("Delete the saved team \"%1\"?").arg(name)) !=
         QMessageBox::Yes)
@@ -1422,6 +1454,9 @@ void NetPlayDialog::OnSubmitTeam()
   model_layout->addWidget(new QLabel(tr("Trainer model:"), &dialog));
   model_layout->addWidget(model_combo, 1);
   dialog_layout->addLayout(model_layout);
+  auto* face_preview = XDNetplay::StyleCombo::MakeFacePreview();
+  XDNetplay::StyleCombo::ShowFaces(model_combo, face_preview, FindXdDiscPath(m_game_list_model));
+  dialog_layout->addWidget(face_preview, 0, Qt::AlignHCenter);
 
   // "Use my save": submit the party from the player's OWN local save (the
   // port-2 slot the Team Editor's "Host" role edits -- their slot regardless
@@ -1808,6 +1843,9 @@ void NetPlayDialog::OnSubmitHostTeam()
   model_layout->addWidget(new QLabel(tr("Trainer model:"), &dialog));
   model_layout->addWidget(model_combo, 1);
   dialog_layout->addLayout(model_layout);
+  auto* face_preview = XDNetplay::StyleCombo::MakeFacePreview();
+  XDNetplay::StyleCombo::ShowFaces(model_combo, face_preview, FindXdDiscPath(m_game_list_model));
+  dialog_layout->addWidget(face_preview, 0, Qt::AlignHCenter);
 
   // Same opt-in as the joiner's sheet: applied only when the room's format is
   // a Lv. 100 format, and it only ever raises.

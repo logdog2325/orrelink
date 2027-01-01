@@ -1,0 +1,56 @@
+Yi Sun-sin (Metagross) @ Quick Claw
+Ability: Clear Body
+EVs: 192 HP / 248 Atk / 68 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Lysander (Latios) (M) @ Cheri Berry
+Ability: Levitate
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Claw
+- Thunder
+- Substitute
+- Protect
+
+Blackbeard (Zapdos) @ Leftovers
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Thunder
+- Drill Peck
+- Hidden Power [Grass]
+- Detect
+
+Nelson (Ludicolo) (M) @ Miracle Seed
+Ability: Swift Swim
+EVs: 168 HP / 252 SpA / 88 Spe
+Timid Nature
+- Hydro Pump
+- Giga Drain
+- Fake Out
+- Protect
+
+Ariel (Kingdra) (F) @ Lum Berry
+Ability: Swift Swim
+EVs: 252 HP / 252 SpA / 4 SpD
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Rain Dance
+- Protect
+
+Zheng Yi Sao (Medicham) (F) @ White Herb
+Ability: Pure Power
+Shiny: Yes
+EVs: 252 Atk / 4 Def / 252 Spe
+Adamant Nature
+- Brick Break
+- Shadow Ball
+- Fake Out
+- Protect

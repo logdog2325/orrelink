@@ -49,7 +49,6 @@ import org.dolphinemu.dolphinemu.activities.EmulationActivity
 import org.dolphinemu.dolphinemu.services.GameFileCacheManager
 import org.dolphinemu.dolphinemu.ui.main.MainActivity
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.ContentHandler
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
@@ -299,7 +298,7 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
         }
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 XDLauncherScreen(
                     initialized = initialized,
                     xdGameFound = xdGameFound,
@@ -327,6 +326,7 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
                     onPickGbaBios = { pickGbaBios.launch(arrayOf("*/*")) },
                     onPickEmeraldRom = { pickEmeraldRom.launch(arrayOf("*/*")) },
                     onTeamEditor = { TeamEditorActivity.launch(this) },
+                    onUseTeam = { TeamEditorActivity.launch(this, it) },
                     onPlayXd = { bootXd() },
                     modelOptions = modelOptions,
                     musicOptions = musicOptions,

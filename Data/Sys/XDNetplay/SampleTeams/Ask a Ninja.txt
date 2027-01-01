@@ -1,0 +1,57 @@
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Latios (M) @ Cheri Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Dragon Claw
+- Calm Mind
+- Protect
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Substitute
+- Detect
+
+Clefable (F) @ Bright Powder
+Ability: Cute Charm
+EVs: 252 HP / 200 Def / 56 SpD
+Calm Nature
+IVs: 0 Atk
+- Icy Wind
+- Sing
+- Protect
+- Follow Me
+
+Ninjask (F) @ White Herb
+Ability: Speed Boost
+EVs: 252 HP / 240 Def / 16 Spe
+Jolly Nature
+IVs: 0 Atk
+- Protect
+- Swords Dance
+- Substitute
+- Baton Pass
+
+Shedinja @ Persim Berry
+Ability: Wonder Guard
+EVs: 1 HP / 252 Atk / 1 Def / 1 SpA / 1 SpD / 252 Spe
+Naughty Nature
+- Shadow Ball
+- Hidden Power [Fighting]
+- Protect
+- Swords Dance

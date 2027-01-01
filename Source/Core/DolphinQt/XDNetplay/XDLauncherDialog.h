@@ -5,11 +5,13 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <QDialog>
 
 #include "DolphinQt/GameList/GameListModel.h"
 #include "UICommon/NetPlayIndex.h"
+#include "UICommon/XDNetplay/Gen3Mon.h"
 
 class QCheckBox;
 class QComboBox;
@@ -18,7 +20,16 @@ class QLineEdit;
 class QPushButton;
 class QSpinBox;
 class QShowEvent;
+class QStackedWidget;
 class TeamEditorDialog;
+class TeamsPage;
+
+namespace OrreStyle
+{
+class Mark;
+class MenuRow;
+class TeamStage;
+}  // namespace OrreStyle
 
 namespace UICommon
 {
@@ -57,9 +68,12 @@ protected:
 private:
   struct ChecklistRow
   {
-    QLabel* status = nullptr;
+    OrreStyle::Mark* status = nullptr;     // on the set-up page
+    OrreStyle::Mark* home_mark = nullptr;  // on the home page
     QLabel* description = nullptr;
     QPushButton* fix_button = nullptr;
+
+    void SetOk(bool ok) const;
   };
 
   // One GBA socket's row in the "Save Files" box: which save source is active
@@ -73,16 +87,24 @@ private:
   };
 
   void CreateMainLayout();
+  QWidget* CreateHomePage();
+  QWidget* CreateSettingsPage();
+  QWidget* CreateSetupPage();
+  QPushButton* MakeBackButton();
+  void ShowHome();
+  void ShowTeams();
+  void RefreshHome();
+  static std::vector<int> ReadOwnParty(std::vector<XDNetplay::Gen3Mon>* party_out = nullptr);
   void ConnectWidgets();
   void RefreshChecklist();
   void RefreshTimerRow();
   void RefreshFormatCombo();
+  void RefreshFaces();
   void RefreshSaveSlots();
   void AutoDiscoverFromGameFolder();
   void FitToScreen();
   void OnShareLog();
   void OnBattleRecords();
-  void OnSavedTeams();
   void OnCustomizeGbaInput();
 
   std::shared_ptr<const UICommon::GameFile> FindXdGame() const;
@@ -113,6 +135,20 @@ private:
   void SetMatchStatus(const QString& text);
 
   const GameListModel& m_game_list_model;
+
+  QStackedWidget* m_pages;
+  TeamsPage* m_teams_page;
+  OrreStyle::MenuRow* m_teams_row;
+  OrreStyle::MenuRow* m_settings_row;
+  OrreStyle::TeamStage* m_stage;
+  QLabel* m_team_name;
+  QLabel* m_team_verdict;
+  QPushButton* m_change_team_button;
+  QPushButton* m_setup_button;
+  QLabel* m_home_format;
+  QLabel* m_home_model;
+  QLabel* m_home_music;
+  QLabel* m_home_venue;
 
   ChecklistRow m_game_row;
   ChecklistRow m_rom_row;
@@ -147,6 +183,8 @@ private:
   QComboBox* m_style_guest_model_combo;
   QComboBox* m_style_music_combo;
   QComboBox* m_style_venue_combo;
+  QLabel* m_host_face;
+  QLabel* m_guest_face;
 
   QCheckBox* m_show_on_startup_check;
   QPushButton* m_boot_button;
@@ -155,7 +193,6 @@ private:
   QPushButton* m_join_button;
   QPushButton* m_search_button;
   QPushButton* m_browse_button;
-  QPushButton* m_team_editor_button;
   QLabel* m_match_status;
   // Guards against a second search being kicked off while one is in flight.
   // The worker thread is detached and only ever touches the GUI through
@@ -164,7 +201,6 @@ private:
   bool m_first_show_sized = false;
   QPushButton* m_share_log_button = nullptr;
   QPushButton* m_last_battle_button = nullptr;
-  QPushButton* m_saved_teams_button = nullptr;
   QPushButton* m_gba_customize_button = nullptr;
   TeamEditorDialog* m_team_editor = nullptr;
 };

@@ -2,50 +2,57 @@
 
 package org.dolphinemu.dolphinemu.features.xdnetplay.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
+import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
+import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
 
 /**
  * What the Save Files card shows for one GBA socket. Assembled by
@@ -79,6 +86,7 @@ fun XDLauncherScreen(
     onPickGbaBios: () -> Unit,
     onPickEmeraldRom: () -> Unit,
     onTeamEditor: () -> Unit,
+    onUseTeam: (String) -> Unit,
     onPlayXd: () -> Unit,
     onBattle: () -> Unit,
     modelOptions: List<BattleStyleBridge.StyleOption>,
@@ -108,178 +116,238 @@ fun XDLauncherScreen(
     onShareDetectLog: () -> Unit,
     onLastBattle: () -> Unit
 ) {
-    Scaffold { padding ->
+    var page by rememberSaveable { mutableStateOf(LauncherPage.Home) }
+    BackHandler(enabled = page != LauncherPage.Home) { page = LauncherPage.Home }
+    val canPlay = xdGameFound && biosLinkReady
+
+    SeaBackground {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .safeDrawingPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = "XD NETPLAY",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "Pokémon XD GBA link battles, online",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(28.dp))
-
-            if (!initialized) {
-                CircularProgressIndicator()
-                Spacer(Modifier.height(12.dp))
-                Text("Setting things up…", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                ReadinessCard(
-                    xdGameFound = xdGameFound,
-                    emeraldRomSet = emeraldRomSet,
-                    teamSavesReady = teamSavesReady,
-                    controllerMapped = controllerMapped,
-                    biosLinkReady = biosLinkReady,
-                    onPickXdFolder = onPickXdFolder,
-                    onPickGbaBios = onPickGbaBios,
-                    onPickEmeraldRom = onPickEmeraldRom,
-                    onOpenSettings = onOpenSettings
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = page.title,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
-                if (statusMessage != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = statusMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                SaveFilesCard(
-                    port2 = saveSlotPort2,
-                    port3 = saveSlotPort3,
-                    message = saveFilesMessage,
-                    messageIsError = saveFilesMessageIsError,
-                    onImport = onImportSave,
-                    onRestore = onRestoreDefaultSave
-                )
-                Spacer(Modifier.height(24.dp))
-
-                FilledTonalButton(
-                    onClick = onTeamEditor,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Team Editor", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onPlayXd,
-                    enabled = xdGameFound && biosLinkReady,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Boot Pokémon XD (solo)", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(12.dp))
-                // The battle Format pick plus the cosmetic battle-style
-                // selectors, host-side. The guest picks its OWN model in the
-                // room's Submit Team sheet; the "Guest model" dropdown here is
-                // only the fallback when they never do (mirroring the socket-3
-                // team fallback). The cosmetics are assembled into one synced
-                // AR code by shared core at Start — "Game default" means the
-                // code is genuinely absent — while the Format key is read by
-                // the enforcing gates when this device hosts.
-                BattleStyleCard(
-                    modelOptions = modelOptions,
-                    musicOptions = musicOptions,
-                    venueOptions = venueOptions,
-                    hostModelId = hostModelId,
-                    guestModelId = guestModelId,
-                    musicId = musicId,
-                    venueId = venueId,
-                    onHostModelChanged = onHostModelChanged,
-                    onGuestModelChanged = onGuestModelChanged,
-                    onMusicChanged = onMusicChanged,
-                    onVenueChanged = onVenueChanged,
-                    formatId = formatId,
-                    onFormatChanged = onFormatChanged,
-                    timerEnabled = timerEnabled,
-                    onTimerEnabledChanged = onTimerEnabledChanged,
-                    timerTurnSeconds = timerTurnSeconds,
-                    onTimerTurnSecondsChanged = onTimerTurnSecondsChanged,
-                    timerGameMinutes = timerGameMinutes,
-                    onTimerGameMinutesChanged = onTimerGameMinutesChanged
-                )
-                Spacer(Modifier.height(12.dp))
-                // The headline action: no codes to trade, no lobby to read.
-                // Joins whoever is already waiting, or becomes the room that
-                // the next person's search finds.
-                Button(
-                    onClick = onSearchForMatch,
-                    enabled = xdGameFound && biosLinkReady && !searching,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (searching) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(Modifier.width(12.dp))
-                    }
-                    Text("Search for Match", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onBattle,
-                    enabled = xdGameFound && biosLinkReady,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Battle  —  Host or Join", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = onFindBattles,
-                    // Same gate as Battle: the lobby's join path skips this
-                    // screen's checklist, and joining without the official
-                    // BIOS is exactly the silent GBA-not-detected session the
-                    // checklist exists to prevent.
-                    enabled = xdGameFound && biosLinkReady,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Find Battles  —  public lobby", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(24.dp))
-
-                Row {
-                    OutlinedButton(onClick = onOpenSettings) { Text("Settings") }
-                    Spacer(Modifier.width(12.dp))
-                    TextButton(onClick = onOpenDolphin) { Text("Full Dolphin") }
-                    Spacer(Modifier.width(12.dp))
-                    TextButton(onClick = onShareDetectLog) { Text("Share log") }
-                    Spacer(Modifier.width(12.dp))
-                    TextButton(onClick = onLastBattle) { Text("Battle records") }
-                    Spacer(Modifier.width(12.dp))
-                    var showTeams by remember { mutableStateOf(false) }
-                    TextButton(onClick = { showTeams = true }) { Text("Saved teams") }
-                    if (showTeams) SavedTeamsDialog(onClose = { showTeams = false })
-                }
-                // Tester switch: record every message between XD and the GBAs next to the
-                // session log (for the battle transcript). Share log sends the newest one.
-                var recordLink by remember { mutableStateOf(SaveImportBridge.getRecordLinkTraffic()) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
-                        checked = recordLink,
-                        onCheckedChange = {
-                            recordLink = it
-                            SaveImportBridge.setRecordLinkTraffic(it)
-                        }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Record link traffic (for testers; big files)")
+                if (page != LauncherPage.Home) {
+                    OutlinedButton(onClick = { page = LauncherPage.Home }) { Text("Back") }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            if (!initialized) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.width(12.dp))
+                    Text("Setting things up...")
+                }
+                return@Column
+            }
+            when (page) {
+                LauncherPage.Home -> TwoColumns(
+                    left = {
+                        MenuRow(
+                            title = "Battle",
+                            detail = "Host a room, or join with a code",
+                            onClick = onBattle,
+                            enabled = canPlay,
+                            selected = canPlay
+                        )
+                        // No codes to trade: joins whoever is already waiting, or becomes the room
+                        // that the next person's search finds.
+                        MenuRow(
+                            title = "Search for match",
+                            detail = if (searching) "Searching..." else
+                                "Find someone who is waiting for a battle",
+                            onClick = onSearchForMatch,
+                            enabled = canPlay && !searching
+                        ) {
+                            if (searching) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        // Same conditions as Battle: joining without the official BIOS is exactly
+                        // the silent GBA-not-detected session the set-up check exists to prevent.
+                        MenuRow(
+                            title = "Public rooms",
+                            detail = "See every open room",
+                            onClick = onFindBattles,
+                            enabled = canPlay
+                        )
+                        MenuRow(
+                            title = "Teams",
+                            detail = "Your teams and ${TeamsBridge.sampleTeams.size} sample teams",
+                            onClick = { page = LauncherPage.Teams }
+                        )
+                        MenuRow(
+                            title = "Battle settings",
+                            detail = "Format, timer, trainers, music, location",
+                            onClick = { page = LauncherPage.Settings }
+                        )
+                        MenuRow(
+                            title = "Play solo",
+                            detail = "Start Pokémon XD on this device",
+                            onClick = onPlayXd,
+                            enabled = canPlay
+                        )
+                    },
+                    right = {
+                        SeaPanel("Next battle") {
+                            val styles = listOf(
+                                "Format" to FormatBridge.displayName(formatId),
+                                "Trainer" to modelOptions.nameOf(hostModelId),
+                                "Music" to musicOptions.nameOf(musicId),
+                                "Location" to venueOptions.nameOf(venueId)
+                            )
+                            styles.forEach { (label, value) ->
+                                Row(Modifier.padding(vertical = 2.dp)) {
+                                    Text(label, color = XDColors.TextDim, modifier = Modifier.width(84.dp))
+                                    Text(value)
+                                }
+                            }
+                        }
+                        SeaPanel("Set-up check") {
+                            listOf(
+                                "Pokémon XD" to xdGameFound,
+                                "Emerald ROM" to emeraldRomSet,
+                                "GBA BIOS" to biosLinkReady,
+                                "Controller" to controllerMapped,
+                                "Team saves" to teamSavesReady
+                            ).forEach { (label, ok) ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = if (ok) Icons.Default.Check else Icons.Default.Close,
+                                        contentDescription = if (ok) "Ready" else "Missing",
+                                        tint = if (ok) XDColors.Good else XDColors.Bad,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(label)
+                                }
+                            }
+                            if (statusMessage != null) Text(statusMessage, color = XDColors.Bad)
+                            OutlinedButton(onClick = { page = LauncherPage.Setup }) { Text("Open set-up") }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            TextButton(onClick = onLastBattle) { Text("Battle records") }
+                            TextButton(onClick = onShareDetectLog) { Text("Share log") }
+                            TextButton(onClick = onOpenSettings) { Text("Settings") }
+                            TextButton(onClick = onOpenDolphin) { Text("Full Dolphin") }
+                        }
+                    }
+                )
+
+                LauncherPage.Teams -> TeamsPage(formatId, onUseTeam = onUseTeam, onOpenSaves = onTeamEditor)
+
+                // The guest picks their own trainer in the room's Submit Team sheet; the guest
+                // trainer here is only the fallback when they never do. The styles become one
+                // synced code at Start, and the format is enforced when this device hosts.
+                LauncherPage.Settings -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                    BattleStyleCard(
+                        modelOptions = modelOptions,
+                        musicOptions = musicOptions,
+                        venueOptions = venueOptions,
+                        hostModelId = hostModelId,
+                        guestModelId = guestModelId,
+                        musicId = musicId,
+                        venueId = venueId,
+                        onHostModelChanged = onHostModelChanged,
+                        onGuestModelChanged = onGuestModelChanged,
+                        onMusicChanged = onMusicChanged,
+                        onVenueChanged = onVenueChanged,
+                        formatId = formatId,
+                        onFormatChanged = onFormatChanged,
+                        timerEnabled = timerEnabled,
+                        onTimerEnabledChanged = onTimerEnabledChanged,
+                        timerTurnSeconds = timerTurnSeconds,
+                        onTimerTurnSecondsChanged = onTimerTurnSecondsChanged,
+                        timerGameMinutes = timerGameMinutes,
+                        onTimerGameMinutesChanged = onTimerGameMinutesChanged
+                    )
+                }
+
+                LauncherPage.Setup -> TwoColumns(
+                    left = {
+                        ReadinessCard(
+                            xdGameFound = xdGameFound,
+                            emeraldRomSet = emeraldRomSet,
+                            teamSavesReady = teamSavesReady,
+                            controllerMapped = controllerMapped,
+                            biosLinkReady = biosLinkReady,
+                            onPickXdFolder = onPickXdFolder,
+                            onPickGbaBios = onPickGbaBios,
+                            onPickEmeraldRom = onPickEmeraldRom,
+                            onOpenSettings = onOpenSettings
+                        )
+                        if (statusMessage != null) Text(statusMessage, color = XDColors.Bad)
+                    },
+                    right = {
+                        SaveFilesCard(
+                            port2 = saveSlotPort2,
+                            port3 = saveSlotPort3,
+                            message = saveFilesMessage,
+                            messageIsError = saveFilesMessageIsError,
+                            onImport = onImportSave,
+                            onRestore = onRestoreDefaultSave
+                        )
+                        // Tester switch: record every message between XD and the GBAs next to the
+                        // session log. Share log sends the newest one.
+                        var recordLink by remember {
+                            mutableStateOf(SaveImportBridge.getRecordLinkTraffic())
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(
+                                checked = recordLink,
+                                onCheckedChange = {
+                                    recordLink = it
+                                    SaveImportBridge.setRecordLinkTraffic(it)
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Record link traffic (for testers; big files)")
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+private enum class LauncherPage(val title: String) {
+    Home("OrreLink"), Teams("Teams"), Settings("Battle settings"), Setup("Set-up")
+}
+
+private fun List<BattleStyleBridge.StyleOption>.nameOf(id: Int): String =
+    find { it.id == id }?.name ?: "Game default"
+
+/** Side by side when there is room, one under the other on a phone held upright. */
+@Composable
+private fun TwoColumns(
+    left: @Composable ColumnScope.() -> Unit,
+    right: @Composable ColumnScope.() -> Unit
+) {
+    BoxWithConstraints {
+        val gap = Arrangement.spacedBy(8.dp)
+        if (maxWidth >= 640.dp) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = gap, content = left
+                )
+                Column(
+                    Modifier.weight(0.42f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = gap, content = right
+                )
+            }
+        } else {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = gap) {
+                left()
+                right()
+            }
         }
     }
 }
@@ -306,7 +374,10 @@ private fun BattleStyleCard(
     timerGameMinutes: Int,
     onTimerGameMinutesChanged: (Int) -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = XDColors.Panel),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -435,7 +506,10 @@ private fun ReadinessCard(
     onPickEmeraldRom: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = XDColors.Panel),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = "Checklist",
@@ -508,7 +582,10 @@ private fun SaveFilesCard(
     onImport: (Int) -> Unit,
     onRestore: (Int) -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = XDColors.Panel),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -714,75 +791,5 @@ private fun NumberField(
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = modifier
-    )
-}
-
-/** Saved teams (the files in XDNetplay/Teams): pick one to read or edit its Showdown text. */
-@Composable
-private fun SavedTeamsDialog(onClose: () -> Unit) {
-    var names by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
-    var name by remember { mutableStateOf(names.firstOrNull() ?: "") }
-    var text by remember { mutableStateOf(names.firstOrNull()?.let { SaveImportBridge.loadSavedTeam(it) } ?: "") }
-    var menuOpen by remember { mutableStateOf(false) }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Saved teams") },
-        text = {
-            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                androidx.compose.foundation.layout.Box {
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = { menuOpen = true },
-                        enabled = names.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (names.isEmpty()) "No saved teams yet" else "Pick a team") }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = menuOpen, onDismissRequest = { menuOpen = false }
-                    ) {
-                        names.forEach { team ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(team) },
-                                onClick = {
-                                    menuOpen = false
-                                    name = team
-                                    text = SaveImportBridge.loadSavedTeam(team)
-                                }
-                            )
-                        }
-                    }
-                }
-                androidx.compose.material3.OutlinedTextField(
-                    value = name, onValueChange = { name = it.take(40) }, singleLine = true,
-                    label = { Text("Team name") }, modifier = Modifier.fillMaxWidth()
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = text, onValueChange = { text = it },
-                    label = { Text("Showdown text") },
-                    modifier = Modifier.fillMaxWidth().height(260.dp)
-                )
-                Row {
-                    TextButton(
-                        onClick = {
-                            val stored = SaveImportBridge.saveTeam(name.trim(), text)
-                            if (stored.isNotEmpty()) {
-                                name = stored
-                                names = SaveImportBridge.listSavedTeams()
-                            }
-                        },
-                        enabled = name.isNotBlank() && text.isNotBlank()
-                    ) { Text("Save") }
-                    TextButton(
-                        onClick = {
-                            SaveImportBridge.deleteSavedTeam(name.trim())
-                            names = SaveImportBridge.listSavedTeams()
-                            name = ""
-                            text = ""
-                        },
-                        enabled = name.trim() in names
-                    ) { Text("Delete") }
-                    TextButton(onClick = { name = ""; text = "" }) { Text("New") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } }
     )
 }

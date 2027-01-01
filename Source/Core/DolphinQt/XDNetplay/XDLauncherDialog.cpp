@@ -17,30 +17,29 @@
 
 #include <QAbstractItemModel>
 #include <QCheckBox>
-#include <QHBoxLayout>
-#include <QSpinBox>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
-#include <QComboBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QGuiApplication>
-#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QStandardPaths>
 #include <QShowEvent>
 #include <QSignalBlocker>
-#include <QVBoxLayout>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStandardPaths>
 #include <QUrl>
+#include <QVBoxLayout>
 #include <QWidget>
 
 #include "Common/Config/Config.h"
@@ -60,18 +59,20 @@
 #include "Core/HW/GBACore.h"
 
 #include "Core/HW/GBAPad.h"
-#include "InputCommon/ControllerEmu/ControllerEmu.h"
-#include "InputCommon/ControllerInterface/ControllerInterface.h"
-#include "InputCommon/InputConfig.h"
 #include "DolphinQt/Config/Mapping/MappingWindow.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
 #include "DolphinQt/QtUtils/QueueOnObject.h"
 #include "DolphinQt/Settings.h"
+#include "DolphinQt/XDNetplay/OrreStyle.h"
 #include "DolphinQt/XDNetplay/TeamEditorDialog.h"
-#include "UICommon/XDNetplay/TeamInjector.h"
+#include "DolphinQt/XDNetplay/TeamsPage.h"
 #include "DolphinQt/XDNetplay/XDNetplayConfig.h"
 #include "DolphinQt/XDNetplay/XDStyleCombo.h"
+#include "InputCommon/ControllerEmu/ControllerEmu.h"
+#include "InputCommon/ControllerInterface/ControllerInterface.h"
+#include "InputCommon/InputConfig.h"
+#include "UICommon/XDNetplay/TeamInjector.h"
 
 #include "UICommon/GameFile.h"
 #include "UICommon/NetPlayIndex.h"
@@ -79,24 +80,11 @@
 #include "UICommon/XDNetplay/DisposableSave.h"
 #include "UICommon/XDNetplay/FormatRules.h"
 #include "UICommon/XDNetplay/Gen3Save.h"
+#include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/SaveImport.h"
+#include "UICommon/XDNetplay/Version.h"
 
-namespace
-{
-// A word-wrapped explanatory line that can never be squashed below its text.
-// QLabel::minimumSizeHint() for a wrapping label is ONE line tall, so with the
-// default Preferred policy a window shorter than the layout's preferred height
-// shrinks the note's row and the text paints clipped (the field report: "have
-// to stretch the window to read it"). Minimum/Minimum -- the pattern upstream
-// uses in ConvertDialog and AchievementBox -- makes the layout's minimum equal
-// the wrapped sizeHint instead, so it wraps correctly at any window size.
-QLabel* MakeNoteLabel(const QString& text)
-{
-  auto* label = new QLabel(text);
-  label->setWordWrap(true);
-  label->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
-  return label;
-}
+using OrreStyle::MenuRow;
 
 // Frameless, vertical-only scroll area whose size hints come from its content:
 // preferred = content + one scrollbar width (so the bar never steals width from
@@ -232,14 +220,6 @@ bool VsSaveInstalled()
   return File::Exists(File::GetUserPath(D_GCUSER_IDX) + "USA/Card A/01-GXXE-PokemonXD.gci");
 }
 
-void SetRowState(QLabel* status, bool ok)
-{
-  status->setText(ok ? QStringLiteral("✔") : QStringLiteral("✘"));
-  status->setStyleSheet(ok ? QStringLiteral("QLabel { color: green; }") :
-                             QStringLiteral("QLabel { color: red; }"));
-}
-
-// Traversal-server settings shared by hosting and joining.
 void PrepareNetplayConfig()
 {
   XDNetplay::EnsureGbaConfig();
@@ -334,7 +314,6 @@ std::optional<NetPlaySession> PickMatch(const std::vector<NetPlaySession>& sessi
   return std::nullopt;
 }
 
-}  // namespace
 
 XDLauncherDialog::XDLauncherDialog(const GameListModel& game_list_model, QWidget* parent)
     : QDialog(parent), m_game_list_model(game_list_model)
@@ -349,153 +328,197 @@ XDLauncherDialog::XDLauncherDialog(const GameListModel& game_list_model, QWidget
   ConnectWidgets();
 }
 
+void XDLauncherDialog::ChecklistRow::SetOk(bool ok) const
+{
+  status->SetOk(ok);
+  home_mark->SetOk(ok);
+}
+
 void XDLauncherDialog::CreateMainLayout()
 {
-  auto* layout = new QVBoxLayout;
+  m_pages = new QStackedWidget;
+  m_pages->addWidget(CreateHomePage());
+  m_pages->addWidget(CreateSettingsPage());
+  m_pages->addWidget(CreateSetupPage());
+  m_teams_page = new TeamsPage;
+  m_pages->addWidget(m_teams_page);
 
-  auto* checklist_box = new QGroupBox(tr("Setup Checklist"));
-  auto* checklist_layout = new QGridLayout;
-  int row = 0;
-  const auto add_row = [&](ChecklistRow* target, const QString& description,
-                           const QString& fix_label) {
-    target->status = new QLabel(QStringLiteral("✘"));
-    target->description = new QLabel(description);
-    target->fix_button = new NonDefaultQPushButton(fix_label);
-    checklist_layout->addWidget(target->status, row, 0);
-    checklist_layout->addWidget(target->description, row, 1);
-    checklist_layout->addWidget(target->fix_button, row, 2);
-    row++;
-  };
-  add_row(&m_game_row, tr("Pokémon XD (USA) — choose your XD ISO file"), tr("Choose ISO..."));
-  add_row(&m_rom_row, tr("Emerald ROM configured"), tr("Choose ROM..."));
-  add_row(&m_bios_row, tr("Official GBA BIOS"), tr("Choose BIOS..."));
-  add_row(&m_team_saves_row, tr("Team saves installed"), tr("Install"));
-  add_row(&m_vs_save_row, tr("XD VS-mode save (memory card)"), tr("Install"));
-  add_row(&m_gba_input_row, tr("GBA controls"), tr("Use defaults"));
-  // A real remap for the GBA slot you actually play on. Dolphin's own Controllers window
-  // only exposes a GBA mapping for ports set to "GBA (Integrated)", and the joiner's slot
-  // (GBA 1) sits on port 1, which the launcher keeps as a Standard Controller -- so from
-  // there the mapping was unreachable. This opens the GBA mapping window directly and
-  // then copies the result to every GBA slot, so it holds whether you join or host.
-  m_gba_customize_button = new NonDefaultQPushButton(tr("Change GBA controls..."));
-  m_gba_customize_button->setToolTip(tr("Remap the GBA buttons. Applies to every GBA slot, so it "
-                                        "works whether you join or host."));
-  checklist_layout->addWidget(m_gba_customize_button, row - 1, 3);  // beside 'Use defaults'
-  {
-    // The one phase every first-timer has called a freeze: XD draws a still
-    // screen while each player picks a team on their GBA.
-    auto* pick_note = MakeNoteLabel(
-        tr("Team pick happens on the GBA screen: A adds a Pokémon, B removes one. The GameCube "
-           "screen stays still until both players have confirmed."));
-    pick_note->setToolTip(
-        tr("Keys reach the game only while an OrreLink window (game or GBA) is the active "
-           "window. Pressing B while the GBAs are still connecting cancels the link."));
-    checklist_layout->addWidget(pick_note, row, 0, 1, 4);
-    row++;
-  }
-  checklist_layout->setColumnStretch(1, 1);
-  checklist_box->setLayout(checklist_layout);
-  layout->addWidget(checklist_box);
+  // The style sheet sits on the backdrop, so windows opened from here (controller mapping,
+  // message boxes) keep Dolphin's own look.
+  auto* backdrop = new OrreStyle::Backdrop;
+  auto* backdrop_layout = new QVBoxLayout(backdrop);
+  backdrop_layout->setContentsMargins(0, 0, 0, 0);
+  backdrop_layout->addWidget(m_pages);
 
-  // Save Files: which Gen 3 save each GBA socket boots from. The bundled
-  // team-editor save stays the default; importing your own cartridge save is
-  // opt-in and per port (SaveImport does the validation and the no-destruction
-  // bookkeeping). The caption is a permanent fixture rather than a popup
-  // because it is the two facts every importer must know BEFORE picking a
-  // file: netplay syncs the HOST's saves (so a joiner's import never reaches
-  // the room -- joiners submit their team instead), and a hosting session
-  // never syncs the import itself, only the rebuilt party-and-identity save
-  // DisposableSave swaps in for the room's duration.
-  auto* saves_box = new QGroupBox(tr("Save Files"));
-  auto* saves_layout = new QGridLayout;
-  auto* saves_caption = MakeNoteLabel(
-      tr("Solo play uses an imported save exactly as it is. Hosting a netplay room does NOT "
-         "share the file: the session runs on a rebuilt save carrying only your party and "
-         "trainer identity, and your own save returns when the room closes. When you join "
-         "someone else's room, use Submit Team instead."));
-  saves_layout->addWidget(saves_caption, 0, 0, 1, 4);
-  int save_row = 1;
-  const auto add_save_row = [&](SaveSlotRow* target, const QString& label) {
-    target->state = MakeNoteLabel(QString());
-    target->import_button = new NonDefaultQPushButton(tr("Import my save..."));
-    target->restore_button = new NonDefaultQPushButton(tr("Restore default"));
-    target->restore_button->setToolTip(
-        tr("Puts the bundled team-editor save back. The replaced save is kept next to it as a "
-           ".bak file."));
-    saves_layout->addWidget(new QLabel(label), save_row, 0);
-    saves_layout->addWidget(target->state, save_row, 1);
-    saves_layout->addWidget(target->import_button, save_row, 2);
-    saves_layout->addWidget(target->restore_button, save_row, 3);
-    save_row++;
-  };
-  add_save_row(&m_save_row_port2, tr("Your save (GBA port 2):"));
-  add_save_row(&m_save_row_port3, tr("Guest-slot save (GBA port 3):"));
-  saves_layout->setColumnStretch(1, 1);
-  saves_box->setLayout(saves_layout);
-  layout->addWidget(saves_box);
+  auto* outer = new QVBoxLayout(this);
+  outer->setContentsMargins(0, 0, 0, 0);
+  outer->addWidget(backdrop);
+}
 
-  auto* battle_box = new QGroupBox(tr("Battle"));
-  auto* battle_layout = new QGridLayout;
-  m_boot_button = new NonDefaultQPushButton(tr("Boot Pokémon XD (solo)"));
-  // The headline action: one button, no codes to trade. Everything below it is
-  // the manual escape hatch for people who already know their opponent.
-  m_search_button = new NonDefaultQPushButton(tr("Search for Match"));
+QWidget* XDLauncherDialog::CreateHomePage()
+{
+  auto* host = new MenuRow(tr("Host battle"), tr("Open a room and send the code to your opponent"));
+  m_host_button = host;
+
+  auto* join = new MenuRow(tr("Join battle"), tr("Enter your opponent's code"));
+  m_join_button = join;
+  m_join_code_edit = new QLineEdit;
+  m_join_code_edit->setPlaceholderText(tr("Host code"));
+  m_join_code_edit->setAccessibleName(tr("Host code"));
+  m_join_code_edit->setFixedWidth(OrreStyle::Px(190));
+  join->SetControl(m_join_code_edit);
+
+  // The headline action: one button, no codes to trade.
+  auto* search =
+      new MenuRow(tr("Search for match"), tr("Find someone who is waiting for a battle"));
+  m_search_button = search;
   m_search_button->setToolTip(tr("Looks for someone already waiting and joins them. "
                                  "If nobody is waiting, hosts a public room and waits "
                                  "for an opponent."));
-  m_host_button = new NonDefaultQPushButton(tr("Host Battle"));
-  m_join_code_edit = new QLineEdit;
-  m_join_code_edit->setPlaceholderText(tr("Host code"));
-  m_join_button = new NonDefaultQPushButton(tr("Join Battle"));
-  m_browse_button = new NonDefaultQPushButton(tr("Browse Public Sessions"));
-  m_team_editor_button = new NonDefaultQPushButton(tr("Team Editor..."));
-  // Empty until a search runs, so the dialog does not grow a permanently blank
-  // row; word wrap because the "hosting and waiting" line is a sentence.
-  m_match_status = MakeNoteLabel(QString());
+  m_browse_button = new NonDefaultQPushButton(tr("Browse rooms"));
+  search->SetControl(m_browse_button);
+  // Empty until a search runs, so there is no permanently blank line.
+  m_match_status = OrreStyle::MakeNote(QString());
   m_match_status->hide();
-  battle_layout->addWidget(m_boot_button, 0, 0, 1, 2);
-  battle_layout->addWidget(m_search_button, 1, 0, 1, 2);
-  battle_layout->addWidget(m_match_status, 2, 0, 1, 2);
-  battle_layout->addWidget(m_host_button, 3, 0, 1, 2);
-  battle_layout->addWidget(m_join_code_edit, 4, 0);
-  battle_layout->addWidget(m_join_button, 4, 1);
-  battle_layout->addWidget(m_browse_button, 5, 0, 1, 2);
-  battle_layout->addWidget(m_team_editor_button, 6, 0, 1, 2);
-  battle_box->setLayout(battle_layout);
-  layout->addWidget(battle_box);
 
-  // Battle Style: picks the HOST makes. All but the first are purely cosmetic:
-  // BattleCustomizer turns them into one synced AR code at Start, so both
-  // players always see the same thing; "Game default" genuinely emits nothing
-  // and an all-default session stays byte-for-byte stock. Music and venue
-  // entries after each list's separator are valid but untested in battle --
-  // their labels say so; venues whose terrain changes a few moves carry that
-  // in the label too, no extra dialogs. MODELS are field-proven, so their
-  // lists carry no tier presentation at all: instead, models without a
-  // pre-rendered bust say "(no portrait)" in their label -- that suffix is the
-  // whole explanation (a separate note was removed on community feedback).
-  //
-  // The first row is the battle FORMAT (v1.4.0) -- the one pick that is not
-  // cosmetic. It is persisted in MAIN_XD_FORMAT exactly like the style keys;
-  // FormatRules' gates (the Start check, the guest-submission check on
-  // arrival) do the enforcing, never this dropdown.
-  auto* style_box = new QGroupBox(tr("Battle Style"));
-  auto* style_layout = new QGridLayout;
-  int style_row = 0;
+  m_teams_row = new MenuRow(
+      tr("Teams"), tr("Your teams and %1 sample teams").arg(XDNetplay::GetSampleTeams().size()));
+  m_settings_row =
+      new MenuRow(tr("Battle settings"), tr("Format, timer, trainers, music, location"));
+
+  m_stage = new OrreStyle::TeamStage;
+  auto* left = new QWidget;
+  auto* left_layout = new QVBoxLayout(left);
+  left_layout->setContentsMargins(0, 0, 0, 0);
+  left_layout->setSpacing(OrreStyle::Px(7));
+  for (QWidget* row : std::initializer_list<QWidget*>{host, join, search, m_match_status,
+                                                      m_teams_row, m_settings_row})
   {
-    // Who controls what is a recurring question: music/location are HOST
-    // picks (they ship in the host-assembled session code both players run);
-    // models are PER PLAYER (a joiner picks theirs in the Submit Team
-    // sheet, and that pick beats the host's fallback dropdown).
-    auto* who_note = MakeNoteLabel(
-        tr("The host picks format, music and location. Each player sets team, name and model in "
-           "the room's Submit Team."));
-    style_layout->addWidget(who_note, style_row, 0, 1, 2);
-    style_row++;
+    left_layout->addWidget(row);
   }
+  left_layout->addWidget(m_stage, 1);
+
+  QVBoxLayout* panel_layout;
+  QFrame* const panel = OrreStyle::MakePanel(tr("Next battle"), &panel_layout);
+  auto* team_row = new QHBoxLayout;
+  m_team_name = new QLabel;
+  m_team_name->setProperty("tone", QStringLiteral("name"));
+  m_team_name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_change_team_button = new NonDefaultQPushButton(tr("Change team"));
+  team_row->addWidget(m_team_name, 1);
+  team_row->addWidget(m_change_team_button);
+  m_team_verdict = new QLabel;
+  m_team_verdict->setWordWrap(true);
+  panel_layout->addLayout(team_row);
+  panel_layout->addWidget(m_team_verdict);
+  auto* facts = new QGridLayout;
+  facts->setVerticalSpacing(OrreStyle::Px(6));
+  facts->setHorizontalSpacing(OrreStyle::Px(16));
+  facts->setColumnStretch(1, 1);
+  int fact_row = 0;
+  const auto add_fact = [&](const QString& label) {
+    auto* value = new QLabel;
+    value->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    facts->addWidget(OrreStyle::MakeNote(label), fact_row, 0);
+    facts->addWidget(value, fact_row++, 1);
+    return value;
+  };
+  m_home_format = add_fact(tr("Format"));
+  m_home_model = add_fact(tr("Trainer"));
+  m_home_music = add_fact(tr("Music"));
+  m_home_venue = add_fact(tr("Location"));
+  panel_layout->addLayout(facts);
+
+  auto* setup_heading = new QHBoxLayout;
+  setup_heading->addWidget(OrreStyle::MakeHeading(tr("Set-up check")), 1);
+  m_setup_button = new NonDefaultQPushButton(tr("Open"));
+  m_setup_button->setAccessibleName(tr("Open set-up"));
+  setup_heading->addWidget(m_setup_button);
+  panel_layout->addSpacing(OrreStyle::Px(8));
+  panel_layout->addLayout(setup_heading);
+  auto* checks = new QGridLayout;
+  checks->setVerticalSpacing(OrreStyle::Px(8));
+  checks->setHorizontalSpacing(OrreStyle::Px(10));
+  checks->setColumnStretch(1, 1);
+  checks->setColumnStretch(3, 1);
+  int check = 0;
+  const auto add_check = [&](ChecklistRow* row, const QString& label) {
+    row->home_mark = new OrreStyle::Mark;
+    checks->addWidget(row->home_mark, check / 2, check % 2 * 2);
+    checks->addWidget(new QLabel(label), check / 2, check % 2 * 2 + 1);
+    check++;
+  };
+  add_check(&m_game_row, tr("Pokémon XD"));
+  add_check(&m_rom_row, tr("Emerald ROM"));
+  add_check(&m_bios_row, tr("GBA BIOS"));
+  add_check(&m_gba_input_row, tr("GBA controls"));
+  add_check(&m_team_saves_row, tr("Team saves"));
+  add_check(&m_vs_save_row, tr("XD save"));
+  panel_layout->addLayout(checks);
+  panel_layout->addStretch(1);
+
+  m_boot_button = new NonDefaultQPushButton(tr("Play solo"));
+  m_last_battle_button = new NonDefaultQPushButton(tr("Battle records"));
+  m_last_battle_button->setToolTip(tr("Open the folder of battle transcripts: each turn's moves "
+                                      "and HP changes, written when the game stops."));
+  // Share Log: the desktop counterpart of Android's Share button. Every session
+  // writes GBA/gba_detect_<date>.log under the user folder -- on Windows that is
+  // %APPDATA%\Dolphin Emulator, a hidden folder people cannot find -- so this
+  // saves the newest one where the player picks (Desktop by default) and opens
+  // that folder, ready to drop into Discord.
+  m_share_log_button = new NonDefaultQPushButton(tr("Share log..."));
+  m_share_log_button->setToolTip(
+      tr("Save the newest session log (gba_detect_*.log) to a place of your choice and open "
+         "that folder, so you can send it. Send the newest one after a problem."));
+  auto* version = OrreStyle::MakeNote(tr("OrreLink %1").arg(QString::fromUtf8(XDNetplay::VERSION)));
+
+  auto* split = new QWidget;
+  auto* split_layout = new QHBoxLayout(split);
+  split_layout->setContentsMargins(0, 0, 0, 0);
+  split_layout->setSpacing(OrreStyle::Px(22));
+  split_layout->addWidget(left, 8);
+  split_layout->addWidget(panel, 5);
+  QLabel* context;
+  auto* page = OrreStyle::MakePage(
+      tr("OrreLink"), split,
+      {m_boot_button, m_last_battle_button, m_share_log_button, nullptr, version}, nullptr,
+      &context);
+  context->setText(tr("Pokémon XD with Game Boy Advances"));
+  return page;
+}
+
+// Battle Style: picks the HOST makes. All but the first are purely cosmetic:
+// BattleCustomizer turns them into one synced AR code at Start, so both
+// players always see the same thing; "Game default" genuinely emits nothing
+// and an all-default session stays byte-for-byte stock. Music and venue
+// entries after each list's separator are valid but untested in battle --
+// their labels say so; venues whose terrain changes a few moves carry that
+// in the label too, no extra dialogs. MODELS are field-proven, so their
+// lists carry no tier presentation at all: instead, models without a
+// pre-rendered bust say "(no portrait)" in their label.
+//
+// The first row is the battle FORMAT (v1.4.0) -- the one pick that is not
+// cosmetic. It is persisted in MAIN_XD_FORMAT exactly like the style keys;
+// FormatRules' gates (the Start check, the guest-submission check on
+// arrival) do the enforcing, never this dropdown.
+QWidget* XDLauncherDialog::CreateSettingsPage()
+{
+  QVBoxLayout* style_box;
+  QFrame* const left = OrreStyle::MakePanel(tr("When you host"), &style_box);
+  auto* style_layout = new QGridLayout;
+  style_layout->setVerticalSpacing(OrreStyle::Px(12));
+  style_layout->setHorizontalSpacing(OrreStyle::Px(16));
+  int style_row = 0;
   const auto add_style_combo = [&](const QString& label, const QString& tooltip) {
     auto* description = new QLabel(label);
     auto* combo = new QComboBox;
+    // Long entries must not squeeze the rules beside them.
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    combo->setMinimumContentsLength(12);
+    combo->setAccessibleName(label);
+    // The longest entries would otherwise set the width of the whole window.
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    combo->setMinimumContentsLength(16);
     if (!tooltip.isEmpty())
     {
       description->setToolTip(tooltip);
@@ -537,7 +560,7 @@ void XDLauncherDialog::CreateMainLayout()
          "Free: no patches, no rules.\n\n"
          "Teams are checked at Start and on every guest submission. When you\n"
          "join a room, the host's format applies.");
-  m_format_combo = add_style_combo(tr("Format:"), m_format_tip);
+  m_format_combo = add_style_combo(tr("Format"), m_format_tip);
   // The entries come from FormatRules (SelectableFormats, FormatDisplayName)
   // so both launchers, both room pickers and the room-chat messages list and
   // name the formats identically. RefreshFormatCombo fills it on every show.
@@ -563,6 +586,7 @@ void XDLauncherDialog::CreateMainLayout()
       w->setToolTip(timer_tip);
     }
     auto* timer_fields = new QHBoxLayout;
+    timer_fields->setSpacing(OrreStyle::Px(10));
     timer_fields->addWidget(m_timer_turn_spin);
     timer_fields->addWidget(m_timer_game_spin);
     timer_fields->addStretch(1);
@@ -571,16 +595,16 @@ void XDLauncherDialog::CreateMainLayout()
     style_row++;
   }
   m_style_host_model_combo = add_style_combo(
-      tr("Your model:"), tr("The trainer model you appear as. Applies when you host;\n"
-                            "both players see the same battle."));
+      tr("Your trainer"), tr("The trainer model you appear as. Applies when you host;\n"
+                             "both players see the same battle."));
   m_style_guest_model_combo = add_style_combo(
-      tr("Guest model (used only if they don't pick):"),
+      tr("Guest's trainer, if they don't pick"),
       tr("Fallback only: a model the guest picks when submitting\n"
          "their team always wins over this. Not used in Multi or while you watch."));
-  m_style_music_combo = add_style_combo(tr("Battle music:"), QString());
+  m_style_music_combo = add_style_combo(tr("Music"), QString());
   m_style_venue_combo = add_style_combo(
-      tr("Battle location:"), tr("Locations that alter Nature Power, Camouflage or Secret Power\n"
-                                 "say so in their name -- everything else is purely cosmetic."));
+      tr("Location"), tr("Locations that alter Nature Power, Camouflage or Secret Power\n"
+                         "say so in their name -- everything else is purely cosmetic."));
   // Entries, labels and the experimental-tier separator come from the shared
   // StyleCombo helper, so the netplay room's host dialogs list the same things.
   using XDNetplay::StyleCombo::Table;
@@ -589,67 +613,249 @@ void XDLauncherDialog::CreateMainLayout()
   XDNetplay::StyleCombo::Populate(m_style_music_combo, Table::Music);
   XDNetplay::StyleCombo::Populate(m_style_venue_combo, Table::Venue);
   style_layout->setColumnStretch(1, 1);
-  style_box->setLayout(style_layout);
-  layout->addWidget(style_box);
+  style_box->addLayout(style_layout);
+  // Who controls what is a recurring question: music/location are HOST
+  // picks (they ship in the host-assembled session code both players run);
+  // models are PER PLAYER (a joiner picks theirs in the Submit Team
+  // sheet, and that pick beats the host's fallback dropdown).
+  style_box->addWidget(OrreStyle::MakeNote(
+      tr("Each player sets team, name and trainer in the room's Submit Team.")));
+  // The highlighted trainers, from the player's disc (RefreshFaces).
+  auto* faces = new QHBoxLayout;
+  faces->setSpacing(OrreStyle::Px(10));
+  m_host_face = XDNetplay::StyleCombo::MakeFacePreview(132);
+  m_guest_face = XDNetplay::StyleCombo::MakeFacePreview(132);
+  faces->addWidget(OrreStyle::MakeNote(tr("You")));
+  faces->addWidget(m_host_face);
+  faces->addWidget(OrreStyle::MakeNote(tr("Guest")));
+  faces->addWidget(m_guest_face);
+  faces->addStretch(1);
+  style_box->addLayout(faces);
+  style_box->addStretch(1);
 
-  // The group boxes live inside a scroll area so the window can be shorter than
-  // its content on small (768-px) laptop screens; the startup checkbox stays
-  // outside as a fixed footer so the bottom edge always reads as "end of window".
-  auto* content = new QWidget;
-  content->setAutoFillBackground(false);
-  content->setLayout(layout);
+  QVBoxLayout* rules_layout;
+  QFrame* const right = OrreStyle::MakePanel(tr("Format rules"), &rules_layout);
+  // The tooltip's text without its hand-made line breaks, so it wraps to the panel.
+  QString rules = m_format_tip;
+  rules.replace(QRegularExpression(QStringLiteral("\n +")), QStringLiteral(" "));
+  auto* rules_text =
+      OrreStyle::MakeNote(rules.replace(QStringLiteral("\n"), QStringLiteral("\n\n"))
+                              .replace(QStringLiteral("\n\n\n\n"), QStringLiteral("\n\n")));
+  // Wrap to the panel, whatever its width.
+  rules_text->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+  auto* rules_scroll = new LauncherScrollArea;
+  rules_scroll->setWidget(rules_text);
+  rules_layout->addWidget(rules_scroll, 1);
+  right->setMinimumWidth(OrreStyle::Px(280));
 
-  auto* scroll = new LauncherScrollArea;
-  scroll->setWidget(content);
+  auto* split = new QWidget;
+  auto* split_layout = new QHBoxLayout(split);
+  split_layout->setContentsMargins(0, 0, 0, 0);
+  split_layout->setSpacing(OrreStyle::Px(22));
+  split_layout->addWidget(left, 7);
+  split_layout->addWidget(right, 6);
+  return OrreStyle::MakePage(tr("Battle settings"), split, {nullptr, MakeBackButton()});
+}
+
+QWidget* XDLauncherDialog::CreateSetupPage()
+{
+  QVBoxLayout* checklist_box;
+  QFrame* const checklist = OrreStyle::MakePanel(tr("Set-up check"), &checklist_box);
+  auto* checklist_layout = new QGridLayout;
+  checklist_layout->setVerticalSpacing(OrreStyle::Px(8));
+  checklist_layout->setHorizontalSpacing(OrreStyle::Px(12));
+  int row = 0;
+  const auto add_row = [&](ChecklistRow* target, const QString& description,
+                           const QString& fix_label) {
+    target->status = new OrreStyle::Mark;
+    target->description = new QLabel(description);
+    target->description->setWordWrap(true);
+    target->description->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    target->fix_button = new NonDefaultQPushButton(fix_label);
+    checklist_layout->addWidget(target->status, row, 0);
+    checklist_layout->addWidget(target->description, row, 1);
+    checklist_layout->addWidget(target->fix_button, row, 2);
+    row++;
+  };
+  add_row(&m_game_row, tr("Pokémon XD (USA)"), tr("Choose ISO..."));
+  add_row(&m_rom_row, tr("Emerald ROM"), tr("Choose ROM..."));
+  add_row(&m_bios_row, tr("Official GBA BIOS"), tr("Choose BIOS..."));
+  add_row(&m_team_saves_row, tr("Team saves"), tr("Install"));
+  add_row(&m_vs_save_row, tr("XD VS-mode save (memory card)"), tr("Install"));
+  add_row(&m_gba_input_row, tr("GBA controls"), tr("Use defaults"));
+  // A real remap for the GBA slot you actually play on. Dolphin's own Controllers window
+  // only exposes a GBA mapping for ports set to "GBA (Integrated)", and the joiner's slot
+  // (GBA 1) sits on port 1, which the launcher keeps as a Standard Controller -- so from
+  // there the mapping was unreachable. This opens the GBA mapping window directly and
+  // then copies the result to every GBA slot, so it holds whether you join or host.
+  m_gba_customize_button = new NonDefaultQPushButton(tr("Change GBA controls..."));
+  m_gba_customize_button->setToolTip(tr("Remap the GBA buttons. Applies to every GBA slot, so it "
+                                        "works whether you join or host."));
+  checklist_layout->addWidget(m_gba_customize_button, row++, 1, 1, 2, Qt::AlignRight);
+  checklist_layout->setColumnStretch(1, 1);
+  checklist_box->addLayout(checklist_layout);
+  {
+    // The one phase every first-timer has called a freeze: XD draws a still
+    // screen while each player picks a team on their GBA.
+    auto* pick_note = OrreStyle::MakeNote(
+        tr("Pick your team on the GBA screen: A adds a Pokémon, B removes one. The GameCube "
+           "screen stays still until both players have confirmed."));
+    pick_note->setToolTip(
+        tr("Keys reach the game only while an OrreLink window (game or GBA) is the active "
+           "window. Pressing B while the GBAs are still connecting cancels the link."));
+    checklist_box->addWidget(pick_note);
+  }
+
+  // Save Files: which Gen 3 save each GBA socket boots from. The bundled
+  // team-editor save stays the default; importing your own cartridge save is
+  // opt-in and per port (SaveImport does the validation and the no-destruction
+  // bookkeeping). The caption is a permanent fixture rather than a popup
+  // because it is the two facts every importer must know BEFORE picking a
+  // file: netplay syncs the HOST's saves (so a joiner's import never reaches
+  // the room -- joiners submit their team instead), and a hosting session
+  // never syncs the import itself, only the rebuilt party-and-identity save
+  // DisposableSave swaps in for the room's duration.
+  QVBoxLayout* saves_box;
+  QFrame* const saves = OrreStyle::MakePanel(tr("GBA saves"), &saves_box);
+  const auto add_save_row = [&](SaveSlotRow* target, const QString& label) {
+    target->state = OrreStyle::MakeNote(QString());
+    target->import_button = new NonDefaultQPushButton(tr("Import my save..."));
+    target->restore_button = new NonDefaultQPushButton(tr("Restore default"));
+    target->restore_button->setToolTip(
+        tr("Puts the bundled team-editor save back. The replaced save is kept next to it as a "
+           ".bak file."));
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(OrreStyle::Px(8));
+    buttons->addWidget(target->import_button);
+    buttons->addWidget(target->restore_button);
+    buttons->addStretch(1);
+    saves_box->addWidget(new QLabel(label));
+    saves_box->addWidget(target->state);
+    saves_box->addLayout(buttons);
+    saves_box->addSpacing(OrreStyle::Px(6));
+  };
+  add_save_row(&m_save_row_port2, tr("Your save (GBA port 2)"));
+  add_save_row(&m_save_row_port3, tr("Guest-slot save (GBA port 3)"));
+  saves_box->addWidget(OrreStyle::MakeNote(
+      tr("Solo play uses an imported save exactly as it is. Hosting a netplay room does NOT "
+         "share the file: the session runs on a rebuilt save carrying only your party and "
+         "trainer identity, and your own save returns when the room closes. When you join "
+         "someone else's room, use Submit Team instead.")));
 
   // Same setting the hub's own checkbox writes. Reworded because the hub, not
   // this launcher, is what actually opens at startup now -- a checkbox that
   // names the wrong window is worse than no checkbox.
   m_show_on_startup_check = new QCheckBox(tr("Show the Pokémon Hub at startup"));
   m_show_on_startup_check->setChecked(ShowOnStartup());
-  // Share Log: the desktop counterpart of Android's Share button. Every session
-  // writes GBA/gba_detect_<date>.log under the user folder -- on Windows that is
-  // %APPDATA%\Dolphin Emulator, a hidden folder people cannot find -- so this
-  // saves the newest one where the player picks (Desktop by default) and opens
-  // that folder, ready to drop into Discord.
-  m_share_log_button = new NonDefaultQPushButton(tr("Share Log..."));
-  m_share_log_button->setToolTip(
-      tr("Save the newest session log (gba_detect_*.log) to a place of your choice and open "
-         "that folder, so you can send it. Send the newest one after a problem."));
-  m_saved_teams_button = new NonDefaultQPushButton(tr("Saved Teams..."));
-  m_saved_teams_button->setToolTip(tr("Look at, edit, add and delete your saved teams."));
-  m_last_battle_button = new NonDefaultQPushButton(tr("Battle Records"));
-  m_last_battle_button->setToolTip(tr("Open the folder of battle transcripts: each turn's moves "
-                                      "and HP changes, written when the game stops."));
   // Tester switch: every message between XD and the GBAs goes to a linktrace_ file next to the
   // session log (for the battle transcript); Share Log saves the newest one with the log.
   auto* record_link_check = new QCheckBox(tr("Record link traffic"));
   record_link_check->setToolTip(
       tr("For testers: save every message between XD and the GBAs next to the session log.\n"
-         "Share Log sends it too. The files are large, so turn it off afterwards."));
+         "Share log sends it too. The files are large, so turn it off afterwards."));
   record_link_check->setChecked(Config::Get(Config::MAIN_XD_RECORD_LINK_TRAFFIC));
   connect(record_link_check, &QCheckBox::toggled, this, [](bool on) {
     Config::SetBaseOrCurrent(Config::MAIN_XD_RECORD_LINK_TRAFFIC, on);
     Config::Save();
   });
-  auto* footer_row = new QHBoxLayout;
-  footer_row->addWidget(m_show_on_startup_check);
-  footer_row->addStretch(1);
-  footer_row->addWidget(record_link_check);
-  footer_row->addWidget(m_saved_teams_button);
-  footer_row->addWidget(m_last_battle_button);
-  footer_row->addWidget(m_share_log_button);
-  auto* footer = new QVBoxLayout;
-  const QMargins m = layout->contentsMargins();
-  footer->setContentsMargins(m.left(), 0, m.right(), m.bottom());
-  footer->addLayout(footer_row);
+  checklist_box->addStretch(1);
+  saves_box->addStretch(1);
 
-  auto* outer = new QVBoxLayout;
-  outer->setContentsMargins(0, 0, 0, 0);
-  outer->setSpacing(0);
-  outer->addWidget(scroll, 1);
-  outer->addLayout(footer);
-  setLayout(outer);
+  auto* split = new QWidget;
+  auto* split_layout = new QHBoxLayout(split);
+  split_layout->setContentsMargins(0, 0, OrreStyle::Px(8), 0);
+  split_layout->setSpacing(OrreStyle::Px(22));
+  split_layout->addWidget(checklist, 7);
+  split_layout->addWidget(saves, 6);
+  auto* scroll = new LauncherScrollArea;
+  scroll->setWidget(split);
+  return OrreStyle::MakePage(
+      tr("Set-up"), scroll,
+      {m_show_on_startup_check, record_link_check, nullptr, MakeBackButton()});
+}
+
+QPushButton* XDLauncherDialog::MakeBackButton()
+{
+  auto* back = new NonDefaultQPushButton(tr("Back"));
+  connect(back, &QPushButton::clicked, this, &XDLauncherDialog::ShowHome);
+  return back;
+}
+
+void XDLauncherDialog::ShowHome()
+{
+  m_pages->setCurrentIndex(0);
+  RefreshHome();
+}
+
+void XDLauncherDialog::ShowTeams()
+{
+  m_teams_page->SetParty(ReadOwnParty());
+  m_teams_page->Refresh();
+  m_pages->setCurrentWidget(m_teams_page);
+}
+
+// The species on the player's own save (GBA port 2), in order; empty when there is none.
+std::vector<int> XDLauncherDialog::ReadOwnParty(std::vector<XDNetplay::Gen3Mon>* party_out)
+{
+  std::vector<int> species;
+#ifdef HAS_LIBMGBA
+  const std::string path = SaveSlotPath(1);
+  if (path.empty() || !File::Exists(path))
+    return species;
+  const auto save = XDNetplay::LoadSaveFile(path);
+  // FireRed and LeafGreen keep the party elsewhere; see TeamEditorDialog.
+  if (!save || XDNetplay::EmeraldSave::DetectGame(*save) == XDNetplay::Gen3Game::FireRedLeafGreen)
+  {
+    return species;
+  }
+  const auto party = save->ReadParty();
+  if (!party)
+    return species;
+  for (const XDNetplay::Gen3Mon& mon : *party)
+  {
+    if (mon.IsEmpty())
+      continue;
+    species.push_back(static_cast<int>(mon.species));
+    if (party_out)
+      party_out->push_back(mon);
+  }
+#endif
+  return species;
+}
+
+void XDLauncherDialog::RefreshHome()
+{
+  namespace FormatRules = XDNetplay::FormatRules;
+  std::vector<XDNetplay::Gen3Mon> party;
+  const std::vector<int> species = ReadOwnParty(&party);
+  const QString team = TeamsPage::TeamInUse(species);
+  m_team_name->setText(!species.empty() && team.isEmpty() ? tr("Team on your save") :
+                       species.empty()                    ? tr("No team yet") :
+                                                            team);
+  m_change_team_button->setText(species.empty() ? tr("Choose team") : tr("Change team"));
+  m_stage->SetTeam(species);
+
+  const int format = Config::Get(Config::MAIN_XD_FORMAT);
+  const QString format_name = QString::fromUtf8(FormatRules::FormatDisplayName(format));
+  const XDNetplay::Gen3Data* const gen3 = OrreStyle::GameData();
+  m_team_verdict->setVisible(!species.empty());
+  if (!FormatRules::HasTeamRules(format) || !gen3)
+  {
+    m_team_verdict->setText(tr("%1 has no team rules").arg(format_name));
+    OrreStyle::SetTone(m_team_verdict, MenuRow::Tone::Plain);
+  }
+  else if (!party.empty())
+  {
+    const FormatRules::Verdict verdict = FormatRules::ValidateParty(format, party, *gen3);
+    m_team_verdict->setText(verdict.ok ? tr("Allowed in %1").arg(format_name) :
+                                         QString::fromStdString(verdict.reason));
+    OrreStyle::SetTone(m_team_verdict, verdict.ok ? MenuRow::Tone::Good : MenuRow::Tone::Bad);
+  }
+
+  m_home_format->setText(format_name);
+  m_home_model->setText(m_style_host_model_combo->currentText());
+  m_home_music->setText(m_style_music_combo->currentText());
+  m_home_venue->setText(m_style_venue_combo->currentText());
 }
 
 // First-show sizing: preferred width, preferred height capped to the screen's
@@ -665,7 +871,8 @@ void XDLauncherDialog::FitToScreen()
     scr = QGuiApplication::primaryScreen();
   const QRect avail = scr->availableGeometry();
 
-  const QSize preferred = sizeHint();
+  const QSize preferred =
+      sizeHint().expandedTo(QSize(OrreStyle::Px(1120), OrreStyle::Px(740))).boundedTo(avail.size());
   const int max_height =
       std::max(minimumSizeHint().height(), avail.height() - WINDOW_CHROME_HEIGHT);
   resize(preferred.width(), std::min(preferred.height(), max_height));
@@ -676,82 +883,6 @@ void XDLauncherDialog::FitToScreen()
   r.moveLeft(std::clamp(r.left(), avail.left(), std::max(avail.left(), avail.right() - r.width())));
   r.moveTop(std::clamp(r.top(), top_min, std::max(top_min, avail.bottom() - 8 - r.height())));
   move(r.topLeft());
-}
-
-void XDLauncherDialog::OnSavedTeams()
-{
-  // Saved teams (XDNetplay/Teams/*.txt): pick one to read or edit its Showdown text.
-  QDialog dialog(this);
-  dialog.setWindowTitle(tr("Saved Teams"));
-  auto* list = new QListWidget(&dialog);
-  auto* text = new QPlainTextEdit(&dialog);
-  text->setPlaceholderText(tr("Paste or type a team in Showdown format."));
-  auto* name = new QLineEdit(&dialog);
-  name->setPlaceholderText(tr("Team name"));
-  auto* save = new QPushButton(tr("Save"), &dialog);
-  auto* remove = new QPushButton(tr("Delete"), &dialog);
-  auto* add = new QPushButton(tr("New"), &dialog);
-  auto* close = new QPushButton(tr("Close"), &dialog);
-  const auto refresh = [list](const QString& select) {
-    list->clear();
-    for (const std::string& team : XDNetplay::ListSavedTeams())
-      list->addItem(QString::fromStdString(team));
-    const auto found = list->findItems(select, Qt::MatchExactly);
-    if (!found.isEmpty())
-      list->setCurrentItem(found.first());
-  };
-  connect(list, &QListWidget::currentTextChanged, &dialog, [text, name](const QString& team) {
-    if (team.isEmpty())
-      return;
-    name->setText(team);
-    text->setPlainText(
-        QString::fromStdString(XDNetplay::LoadSavedTeam(team.toStdString()).value_or("")));
-  });
-  connect(add, &QPushButton::clicked, &dialog, [list, text, name] {
-    list->clearSelection();
-    name->clear();
-    text->clear();
-    name->setFocus();
-  });
-  connect(save, &QPushButton::clicked, &dialog, [&dialog, refresh, text, name] {
-    const std::string stored = XDNetplay::SaveTeamText(name->text().trimmed().toStdString(),
-                                                       text->toPlainText().toStdString());
-    if (stored.empty())
-    {
-      ModalMessageBox::warning(&dialog, tr("Saved Teams"), tr("Give the team a name first."));
-      return;
-    }
-    refresh(QString::fromStdString(stored));
-  });
-  connect(remove, &QPushButton::clicked, &dialog, [list, refresh, text, name] {
-    if (!list->currentItem())
-      return;
-    XDNetplay::DeleteSavedTeam(list->currentItem()->text().toStdString());
-    name->clear();
-    text->clear();
-    refresh({});
-  });
-  connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
-  auto* buttons = new QHBoxLayout;
-  buttons->addWidget(add);
-  buttons->addWidget(save);
-  buttons->addWidget(remove);
-  buttons->addStretch(1);
-  buttons->addWidget(close);
-  auto* right = new QVBoxLayout;
-  right->addWidget(name);
-  right->addWidget(text, 1);
-  auto* body = new QHBoxLayout;
-  body->addWidget(list, 1);
-  body->addLayout(right, 3);
-  auto* layout = new QVBoxLayout(&dialog);
-  layout->addLayout(body, 1);
-  layout->addLayout(buttons);
-  dialog.resize(760, 520);
-  refresh({});
-  if (list->count() > 0)
-    list->setCurrentRow(0);
-  dialog.exec();
 }
 
 void XDLauncherDialog::OnBattleRecords()
@@ -895,13 +1026,12 @@ void XDLauncherDialog::ConnectWidgets()
     {
       ModalMessageBox::warning(
           this, tr("OrreLink"),
-          tr("The official GBA BIOS is required — XD cannot detect the GBA without it. "
+          tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
              "Add it with \"Choose BIOS...\" first."));
       return;
     }
     emit BrowsePublic();
   });
-  connect(m_team_editor_button, &QPushButton::clicked, this, &XDLauncherDialog::OnTeamEditor);
 
   // Persist a Battle Style pick the moment it is made -- same idiom as the
   // checkboxes above. Only the config key is written here: the AR block is
@@ -954,7 +1084,20 @@ void XDLauncherDialog::ConnectWidgets()
 
   connect(m_share_log_button, &QPushButton::clicked, this, &XDLauncherDialog::OnShareLog);
   connect(m_last_battle_button, &QPushButton::clicked, this, &XDLauncherDialog::OnBattleRecords);
-  connect(m_saved_teams_button, &QPushButton::clicked, this, &XDLauncherDialog::OnSavedTeams);
+  connect(m_teams_row, &QPushButton::clicked, this, &XDLauncherDialog::ShowTeams);
+  connect(m_change_team_button, &QPushButton::clicked, this, &XDLauncherDialog::ShowTeams);
+  connect(m_settings_row, &QPushButton::clicked, this, [this] { m_pages->setCurrentIndex(1); });
+  connect(m_setup_button, &QPushButton::clicked, this, [this] { m_pages->setCurrentIndex(2); });
+  connect(m_join_code_edit, &QLineEdit::returnPressed, this, &XDLauncherDialog::OnJoin);
+  connect(m_teams_page, &TeamsPage::Back, this, &XDLauncherDialog::ShowHome);
+  connect(m_teams_page, &TeamsPage::OpenSaveEditor, this, &XDLauncherDialog::OnTeamEditor);
+  connect(m_teams_page, &TeamsPage::UseTeam, this, [this](const QString& text) {
+    if (!m_team_editor)
+      m_team_editor = new TeamEditorDialog(this);
+    QString message;
+    const bool ok = m_team_editor->UseTeam(text.toStdString(), &message);
+    m_teams_page->TeamWasUsed(ok, message);
+  });
   connect(m_gba_customize_button, &QPushButton::clicked, this,
           &XDLauncherDialog::OnCustomizeGbaInput);
   connect(m_show_on_startup_check, &QCheckBox::toggled, this, [](bool checked) {
@@ -1003,6 +1146,7 @@ void XDLauncherDialog::showEvent(QShowEvent* event)
   refresh_style_combo(m_style_guest_model_combo, Config::MAIN_XD_STYLE_GUEST_MODEL);
   refresh_style_combo(m_style_music_combo, Config::MAIN_XD_STYLE_MUSIC);
   refresh_style_combo(m_style_venue_combo, Config::MAIN_XD_STYLE_VENUE);
+  RefreshFaces();
   {
     const QSignalBlocker b1(m_timer_check), b2(m_timer_turn_spin), b3(m_timer_game_spin);
     m_timer_check->setChecked(Config::Get(Config::MAIN_XD_TIMER_ENABLED));
@@ -1021,7 +1165,17 @@ void XDLauncherDialog::changeEvent(QEvent* event)
   {
     RefreshFormatCombo();
     RefreshTimerRow();
+    RefreshFaces();
+    RefreshHome();
   }
+}
+
+void XDLauncherDialog::RefreshFaces()
+{
+  const auto game = FindXdGame();
+  const std::string path = game ? game->GetFilePath() : std::string();
+  XDNetplay::StyleCombo::ShowFaces(m_style_host_model_combo, m_host_face, path);
+  XDNetplay::StyleCombo::ShowFaces(m_style_guest_model_combo, m_guest_face, path);
 }
 
 void XDLauncherDialog::RefreshFormatCombo()
@@ -1059,8 +1213,8 @@ void XDLauncherDialog::RefreshChecklist()
 {
   AutoDiscoverFromGameFolder();
 
-  SetRowState(m_game_row.status, FindXdGame() != nullptr);
-  SetRowState(m_rom_row.status, EmeraldRomConfigured());
+  m_game_row.SetOk(FindXdGame() != nullptr);
+  m_rom_row.SetOk(EmeraldRomConfigured());
   // Not required. The bundled open-source BIOS links fine now that the
   // auto-reset no longer races Emerald's connection handshake (the reset was
   // the real problem, never the BIOS). An official dump is still used if the
@@ -1072,19 +1226,20 @@ void XDLauncherDialog::RefreshChecklist()
   // the bundled build, a current Cult-of-GBA build and HLE all leave the link
   // window opening while the handshake never starts.
   const bool official_bios = XDNetplay::CheckOfficialBios(nullptr);
-  SetRowState(m_bios_row.status, official_bios);
+  m_bios_row.SetOk(official_bios);
   m_bios_row.description->setText(
       official_bios ? tr("Official GBA BIOS configured") :
-                      tr("Official GBA BIOS required — the game cannot detect the GBA without it"));
-  SetRowState(m_team_saves_row.status, TeamSavesInstalled());
-  SetRowState(m_vs_save_row.status, VsSaveInstalled());
+                      tr("Official GBA BIOS required. The game cannot detect the GBA without it"));
+  m_team_saves_row.SetOk(TeamSavesInstalled());
+  m_vs_save_row.SetOk(VsSaveInstalled());
   const bool input_mapped = XDNetplay::GbaInputMapped();
-  SetRowState(m_gba_input_row.status, input_mapped);
+  m_gba_input_row.SetOk(input_mapped);
   m_gba_input_row.description->setText(
       input_mapped ?
           tr("GBA controls mapped (you are \"GBA 1\" when joining, \"GBA 2\" when hosting)") :
-                     tr("GBA controls not mapped — your GBA will not respond to input"));
+          tr("GBA controls not mapped. Your GBA will not respond."));
   RefreshSaveSlots();
+  RefreshHome();
 }
 
 void XDLauncherDialog::RefreshSaveSlots()
@@ -1106,7 +1261,7 @@ void XDLauncherDialog::RefreshSaveSlots()
     }
     else if (!File::Exists(save_path))
     {
-      text = tr("Not installed yet — use the checklist's Install button");
+      text = tr("Not installed yet. Press Install in the set-up check.");
     }
     else
     {
@@ -1118,14 +1273,14 @@ void XDLauncherDialog::RefreshSaveSlots()
       // file, mid-write crash) is worth surfacing here instead of hiding.
       if (const auto save = XDNetplay::LoadSaveFile(save_path))
       {
-        text += tr(" — %1, trainer %2")
+        text += tr(": %1, trainer %2")
                     .arg(QString::fromUtf8(
                         XDNetplay::GameDisplayName(XDNetplay::EmeraldSave::DetectGame(*save))))
                     .arg(QString::fromStdString(save->GetTrainerName()));
       }
       else
       {
-        text += tr(" — unreadable save file");
+        text += tr(": unreadable save file");
       }
     }
     row->state->setText(text);
@@ -1418,7 +1573,7 @@ void XDLauncherDialog::OnBootSolo()
   {
     ModalMessageBox::warning(
         this, tr("OrreLink"),
-        tr("The official GBA BIOS is required — XD cannot detect the GBA without it. "
+        tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
            "Add it with \"Choose BIOS...\" first."));
     return;
   }
@@ -1451,7 +1606,7 @@ void XDLauncherDialog::OnHost()
   {
     ModalMessageBox::warning(
         this, tr("OrreLink"),
-        tr("The official GBA BIOS is required — XD cannot detect the GBA without it. "
+        tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
            "Add it with \"Choose BIOS...\" first."));
     return;
   }
@@ -1490,7 +1645,7 @@ void XDLauncherDialog::OnSearchForMatch()
   {
     ModalMessageBox::warning(
         this, tr("OrreLink"),
-        tr("The official GBA BIOS is required — XD cannot detect the GBA without it. "
+        tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
            "Add it with \"Choose BIOS...\" first."));
     return;
   }
@@ -1557,7 +1712,7 @@ void XDLauncherDialog::FinishSearch(bool listed, const std::optional<NetPlaySess
 
   if (match)
   {
-    SetMatchStatus(tr("Found \"%1\" — joining…").arg(QString::fromStdString(match->name)));
+    SetMatchStatus(tr("Found \"%1\". Joining...").arg(QString::fromStdString(match->name)));
 
     // Exactly the handoff NetPlayBrowser::accept() performs. Password rooms
     // never get this far (PickMatch drops them), so there is no server_id to
@@ -1585,7 +1740,7 @@ void XDLauncherDialog::FinishSearch(bool listed, const std::optional<NetPlaySess
     return;
   }
 
-  SetMatchStatus(tr("No open battles found — hosting one. Your room is listed publicly; "
+  SetMatchStatus(tr("No open battles found, so you are hosting one. Your room is listed publicly; "
                     "leave the NetPlay window open and wait for an opponent."));
   PreparePublishConfig(true);
   Config::Save();
@@ -1597,8 +1752,7 @@ void XDLauncherDialog::OnJoin()
   const std::string code = m_join_code_edit->text().trimmed().toStdString();
   if (code.empty())
   {
-    ModalMessageBox::warning(this, tr("OrreLink"),
-                             tr("Enter the host code your opponent shared."));
+    m_join_code_edit->setFocus();
     return;
   }
 
@@ -1617,7 +1771,7 @@ void XDLauncherDialog::OnJoin()
   {
     ModalMessageBox::warning(
         this, tr("OrreLink"),
-        tr("The official GBA BIOS is required — XD cannot detect the GBA without it. "
+        tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
            "Add it with \"Choose BIOS...\" first."));
     return;
   }

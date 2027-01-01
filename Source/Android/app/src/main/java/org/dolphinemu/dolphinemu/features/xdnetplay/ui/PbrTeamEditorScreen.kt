@@ -89,7 +89,7 @@ fun PbrTeamEditorScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = XDColors.Accent,
+                            color = XDColors.Warning,
                             strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(12.dp))
@@ -211,7 +211,7 @@ fun PbrTeamEditorScreen(
                             it.startsWith("Not applied")
                         Text(
                             text = it,
-                            color = if (warn) XDColors.Accent else XDColors.TextDim,
+                            color = if (warn) XDColors.Warning else XDColors.TextDim,
                             fontSize = 13.sp
                         )
                     }
@@ -301,7 +301,7 @@ private fun PbrMonRow(entry: PbrEntry, selected: Boolean, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(40.dp)
-                .background(XDColors.pastelFor(entry.species), CircleShape)
+                .background(XDColors.PanelLight, CircleShape)
                 .border(
                     width = if (entry.shiny) 2.dp else 1.dp,
                     color = if (entry.shiny) XDColors.Shiny else Color.White,
@@ -326,7 +326,7 @@ private fun PbrMonRow(entry: PbrEntry, selected: Boolean, onClick: () -> Unit) {
                     Text("  ★", color = XDColors.Shiny)
                 }
                 if (!entry.checksumOk) {
-                    Text("  ⚠", color = XDColors.Accent)
+                    Text("  ⚠", color = XDColors.Warning)
                 }
             }
             Text(
@@ -349,14 +349,14 @@ private fun PbrMonDetail(entry: PbrEntry, onEdit: () -> Unit, onRemove: () -> Un
     val evTotal = entry.evs.sum()
     Text(
         text = "EV total $evTotal / 510    ·    ability ${entry.abilityName}    ·    OT ${entry.otName}",
-        color = if (evTotal > 510) XDColors.Accent else XDColors.TextDim,
+        color = if (evTotal > 510) XDColors.Warning else XDColors.TextDim,
         fontSize = 12.sp
     )
     if (!entry.checksumOk) {
         Text(
             "⚠ This record's own checksum does not match — it was probably written by " +
                 "another tool. Editing it will rewrite the checksum.",
-            color = XDColors.Accent,
+            color = XDColors.Warning,
             fontSize = 12.sp
         )
     }
@@ -371,7 +371,7 @@ private fun PbrMonDetail(entry: PbrEntry, onEdit: () -> Unit, onRemove: () -> Un
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(onClick = onEdit) { Text("Edit", color = XDColors.TextAccent) }
-        TextButton(onClick = onRemove) { Text("Remove", color = XDColors.Accent) }
+        TextButton(onClick = onRemove) { Text("Remove", color = XDColors.TextAccent) }
     }
 }
 
@@ -405,7 +405,7 @@ private fun PbrImportDialog(
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF183454),
+        containerColor = XDColors.PanelSolid,
         title = { Text("Import into $containerLabel", color = XDColors.TextPrimary) },
         text = {
             Column {
@@ -428,7 +428,7 @@ private fun PbrImportDialog(
         },
         confirmButton = {
             TextButton(onClick = { onImport(text) }, enabled = text.isNotBlank()) {
-                Text("Import", color = XDColors.Accent)
+                Text("Import", color = XDColors.TextAccent)
             }
         },
         dismissButton = {
@@ -459,7 +459,7 @@ private fun PbrEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF183454),
+        containerColor = XDColors.PanelSolid,
         title = { Text("Edit ${entry.speciesName}", color = XDColors.TextPrimary) },
         text = {
             Column(
@@ -471,7 +471,7 @@ private fun PbrEditDialog(
                 if (badChars.isNotEmpty()) {
                     Text(
                         "These characters have no Gen 4 glyph and will be dropped: $badChars",
-                        color = XDColors.Accent,
+                        color = XDColors.Warning,
                         fontSize = 11.sp
                     )
                 }
@@ -489,8 +489,8 @@ private fun PbrEditDialog(
                         checked = shiny,
                         onCheckedChange = { shiny = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = XDColors.Accent,
-                            checkedTrackColor = XDColors.PanelLight,
+                            checkedThumbColor = XDColors.TextPrimary,
+                            checkedTrackColor = XDColors.Accent,
                             uncheckedThumbColor = XDColors.TextDim,
                             uncheckedTrackColor = XDColors.Panel
                         )
@@ -522,7 +522,7 @@ private fun PbrEditDialog(
                         )
                     )
                 }
-            ) { Text("Apply", color = XDColors.Accent) }
+            ) { Text("Apply", color = XDColors.Warning) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel", color = XDColors.TextDim) }
@@ -547,9 +547,9 @@ private fun PbrField(label: String, value: String, onValueChange: (String) -> Un
 private fun pbrFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = XDColors.TextPrimary,
     unfocusedTextColor = XDColors.TextPrimary,
-    focusedBorderColor = XDColors.Accent,
-    unfocusedBorderColor = XDColors.PanelLight,
-    cursorColor = XDColors.Accent
+    focusedBorderColor = XDColors.TextAccent,
+    unfocusedBorderColor = XDColors.Outline,
+    cursorColor = XDColors.TextAccent
 )
 
 private fun genderMark(gender: Int): String = when (gender) {

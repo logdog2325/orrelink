@@ -1,0 +1,55 @@
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 244 HP / 252 Atk / 4 Def / 4 SpD / 4 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Shedinja @ Bright Powder
+Ability: Wonder Guard
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Hidden Power [Bug]
+- Shadow Ball
+- Swords Dance
+- Protect
+
+Gengar (F) @ Salac Berry
+Ability: Levitate
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunderbolt
+- Ice Punch
+- Fire Punch
+- Protect
+
+Electrode @ Silk Scarf
+Ability: Static
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+- Thunderbolt
+- Explosion
+- Rain Dance
+- Protect
+
+Tauros @ Choice Band
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Body Slam
+- Earthquake
+- Hidden Power [Fighting]
+- Hyper Beam
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 252 SpA / 4 Spe
+Modest Nature
+IVs: 0 Atk
+- Surf
+- Ice Beam
+- Reflect
+- Calm Mind

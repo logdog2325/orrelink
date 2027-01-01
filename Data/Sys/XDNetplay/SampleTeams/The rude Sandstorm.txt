@@ -1,0 +1,54 @@
+Davillain (Tyranitar) (F) @ Leftovers
+Ability: Sand Stream
+EVs: 236 HP / 224 Def / 36 SpA / 12 SpD
+Relaxed Nature
+- Protect
+- Rock Slide
+- Crunch
+- Thunder Wave
+
+Dafrog (Swampert) (M) @ Shell Bell
+Ability: Torrent
+EVs: 200 HP / 136 Atk / 160 SpA / 12 Spe
+Brave Nature
+- Protect
+- Hydro Pump
+- Earthquake
+- Icy Wind
+
+Dagenius (Metagross) @ Lum Berry
+Ability: Clear Body
+EVs: 248 HP / 96 Atk / 84 Def / 68 SpD / 12 Spe
+Adamant Nature
+- Protect
+- Meteor Mash
+- Earthquake
+- Explosion
+
+Daflash (Tauros) @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Hidden Power [Ghost]
+- Return
+
+Daberserk (Zapdos) @ Magnet
+Ability: Pressure
+EVs: 120 HP / 252 SpA / 136 Spe
+Modest Nature
+- Detect
+- Thunderbolt
+- Drill Peck
+- Hidden Power [Grass]
+
+Daprince (Latios) @ Cheri Berry
+Ability: Levitate
+EVs: 8 HP / 248 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Dragon Claw
+- Psychic
+- Thunderbolt

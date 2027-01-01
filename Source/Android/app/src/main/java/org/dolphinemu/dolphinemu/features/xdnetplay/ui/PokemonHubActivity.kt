@@ -12,13 +12,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -35,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +46,6 @@ import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.features.xdnetplay.UpdateCheckBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.UpdateCheckResult
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
 
@@ -64,7 +67,7 @@ class PokemonHubActivity : AppCompatActivity(), ThemeProvider {
 
         val ctx = this
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 PokemonHubScreen(
                     onXd = { XDLauncherActivity.launch(ctx) },
                     onPbr = { PbrLauncherActivity.launch(ctx) }
@@ -82,72 +85,48 @@ private fun PokemonHubScreen(onXd: () -> Unit, onPbr: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "POKÉMON BATTLES",
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Choose a mode",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(48.dp))
-
-        Button(onClick = onXd, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("OrreLink", style = MaterialTheme.typography.titleLarge)
-                Text("Pokémon XD GBA-link battles, online", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onPbr, modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("PBR Online", style = MaterialTheme.typography.titleLarge)
-                Text("Pokémon Battle Revolution, online", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Spacer(Modifier.height(32.dp))
-
-        OutlinedButton(
-            onClick = {
-                checking = true
-                scope.launch {
-                    // Blocking HTTP: never on the main thread.
-                    val result = withContext(Dispatchers.IO) { UpdateCheckBridge.check() }
-                    checking = false
-                    updateResult = result
-                }
-            },
-            enabled = !checking,
-            modifier = Modifier.fillMaxWidth()
+    SeaBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                stringResource(
-                    if (checking) R.string.xd_update_checking else R.string.xd_update_check
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Pokémon battles",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
-            )
+                Text(
+                    stringResource(R.string.xd_update_current_version, localVersion),
+                    color = XDColors.TextDim
+                )
+            }
+            MenuRow("Pokémon XD", "Battle online with Game Boy Advances", onXd, selected = true)
+            MenuRow("Pokémon Battle Revolution", "Battle online through Wiimmfi", onPbr)
+            OutlinedButton(
+                onClick = {
+                    checking = true
+                    scope.launch {
+                        // Blocking HTTP: never on the main thread.
+                        val result = withContext(Dispatchers.IO) { UpdateCheckBridge.check() }
+                        checking = false
+                        updateResult = result
+                    }
+                },
+                enabled = !checking
+            ) {
+                Text(
+                    stringResource(
+                        if (checking) R.string.xd_update_checking else R.string.xd_update_check
+                    )
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.xd_update_current_version, localVersion),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 
     updateResult?.let { result ->
@@ -176,7 +155,7 @@ private fun UpdateResultDialog(
     val details = listOfNotNull(
         result.releaseName.takeIf { it.isNotEmpty() },
         result.publishedAt.takeIf { it.isNotEmpty() }
-    ).joinToString(" — ")
+    ).joinToString(", ")
 
     AlertDialog(
         onDismissRequest = onDismiss,

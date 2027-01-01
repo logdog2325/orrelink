@@ -1,0 +1,56 @@
+Dusclops @ Chesto Berry
+Ability: Pressure
+EVs: 252 HP / 252 Def / 4 SpD
+Impish Nature
+IVs: 0 Atk
+- Imprison
+- Protect
+- Substitute
+- Swagger
+
+Snorlax @ Lum Berry
+Ability: Thick Fat
+EVs: 4 HP / 252 Atk / 252 Def
+Adamant Nature
+IVs: 19 Spe
+- Protect
+- Return
+- Shadow Ball
+- Self-Destruct
+
+Metagross @ Persim Berry
+Ability: Clear Body
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Explosion
+- Meteor Mash
+- Protect
+- Earthquake
+
+Gengar @ White Herb
+Ability: Levitate
+EVs: 220 Atk / 36 SpA / 252 Spe
+Hasty Nature
+- Perish Song
+- Fire Punch
+- Protect
+- Explosion
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 60 HP / 236 SpA / 212 Spe
+Modest Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Thunder Wave
+- Detect
+- Hidden Power [Ice]
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Hyper Beam
+- Earthquake
+- Hidden Power [Ghost]

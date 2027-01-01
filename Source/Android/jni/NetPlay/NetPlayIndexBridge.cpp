@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "Common/Config/Config.h"
+#include "Common/FileUtil.h"
 #include "Common/Version.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/Core.h"
@@ -60,9 +61,13 @@
 #include "UICommon/XDNetplay/FormatRules.h"
 #include "UICommon/XDNetplay/Gen3Data.h"
 #include "UICommon/XDNetplay/Gen3Mon.h"
+#include "UICommon/XDNetplay/Gen3Sprites.h"
+#include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/SaveImport.h"
 #include "UICommon/XDNetplay/ShowdownParser.h"
 #include "UICommon/XDNetplay/TeamInjector.h"
+#include "UICommon/XDNetplay/TeamView.h"
+#include "UICommon/XDNetplay/TrainerFaces.h"
 #include "UICommon/XDNetplay/UpdateCheck.h"
 #include "UICommon/XDNetplay/Version.h"
 
@@ -693,6 +698,138 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_FormatBridge_nativeValidatePar
   const XDNetplay::FormatRules::Verdict verdict =
       XDNetplay::FormatRules::ValidateParty(jformat, party, *data);
   return ToJString(env, verdict.ok ? std::string{} : verdict.reason);
+}
+
+}  // extern "C"
+
+// ---------------------------------------------------------------------------
+// Team screens. Kotlin counterpart: features/xdnetplay/TeamsBridge.
+
+namespace
+{
+std::string JoinStrings(const std::vector<std::string>& values, char separator)
+{
+  std::string out;
+  for (size_t i = 0; i < values.size(); ++i)
+  {
+    if (i != 0)
+      out += separator;
+    out += values[i];
+  }
+  return out;
+}
+
+// Pictures come from the ROM set for the player's own GBA; another ROM starts over.
+std::optional<XDNetplay::Gen3Sprites::Image> ReadSprite(int species, bool icon)
+{
+  static std::mutex s_mutex;
+  static std::string s_path;
+  static std::optional<XDNetplay::Gen3Sprites> s_sprites;
+  std::lock_guard lock(s_mutex);
+  std::string path = Config::Get(Config::MAIN_GBA_ROM_PATHS[1]);
+  if (path.empty() || !File::Exists(path))
+    path = Config::Get(Config::MAIN_GBA_ROM_PATHS[2]);
+  if (path != s_path)
+  {
+    s_path = path;
+    s_sprites = XDNetplay::Gen3Sprites::OpenFile(path);
+  }
+  if (!s_sprites)
+    return std::nullopt;
+  return icon ? s_sprites->Icon(species) : s_sprites->FrontPicture(species);
+}
+}  // namespace
+
+extern "C" {
+
+// Five strings a team: name, group, author, source link, Showdown text.
+JNIEXPORT jobjectArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeams(JNIEnv* env,
+                                                                                jobject)
+{
+  std::vector<std::string> flat;
+  for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams())
+    flat.insert(flat.end(), {team.name, team.group, team.author, team.source, team.text});
+  return SpanToJStringArray(env, std::span<const std::string>(flat));
+}
+
+JNIEXPORT jstring JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeamsThread(JNIEnv* env,
+                                                                                      jobject)
+{
+  return ToJString(env, XDNetplay::SAMPLE_TEAMS_THREAD_URL);
+}
+
+// [0] has rules, [1] allowed, [2] reason, then one string a Pokemon with its fields on separate
+// lines: species id, name, types, item, ability, nature, raised stat, lowered stat, level, moves,
+// stats. Lists inside a field are separated by tabs.
+JNIEXPORT jobjectArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeDescribeTeam(JNIEnv* env,
+                                                                                 jobject,
+                                                                                 jstring text,
+                                                                                 jint format)
+{
+  static const std::optional<XDNetplay::Gen3Data> s_data = XDNetplay::Gen3Data::LoadBundled();
+  std::vector<std::string> flat{"0", "1", ""};
+  if (s_data)
+  {
+    const XDNetplay::TeamView view =
+        XDNetplay::MakeTeamView(GetJString(env, text), format, *s_data);
+    flat = {view.has_rules ? "1" : "0", view.ok ? "1" : "0", view.reason};
+    for (const XDNetplay::TeamMonView& mon : view.mons)
+    {
+      std::vector<std::string> stats;
+      for (const int stat : mon.stats)
+        stats.push_back(std::to_string(stat));
+      flat.push_back(
+          JoinStrings({std::to_string(mon.species), mon.name, JoinStrings(mon.types, '\t'),
+                       mon.item, mon.ability, mon.nature, std::to_string(mon.nature_plus),
+                       std::to_string(mon.nature_minus), std::to_string(mon.level),
+                       JoinStrings(mon.moves, '\t'), JoinStrings(stats, '\t')},
+                      '\n'));
+    }
+  }
+  return SpanToJStringArray(env, std::span<const std::string>(flat));
+}
+
+// The pixels (ARGB, a square) with the lowest visible row's number after them, or null.
+JNIEXPORT jintArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSprite(JNIEnv* env, jobject,
+                                                                           jint species,
+                                                                           jboolean icon)
+{
+  const auto image = ReadSprite(species, icon == JNI_TRUE);
+  if (!image)
+    return nullptr;
+  std::vector<jint> values(image->argb.begin(), image->argb.end());
+  values.push_back(image->bottom);
+  const jintArray array = env->NewIntArray(static_cast<jsize>(values.size()));
+  if (array)
+    env->SetIntArrayRegion(array, 0, static_cast<jsize>(values.size()), values.data());
+  return array;
+}
+
+// A trainer's picture (ARGB, TrainerFaces::WIDTH x HEIGHT) from the XD disc at `path`, or null.
+JNIEXPORT jintArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeTrainerFace(JNIEnv* env,
+                                                                                jobject,
+                                                                                jstring path,
+                                                                                jint model_id)
+{
+  static std::mutex s_mutex;
+  static std::string s_path;
+  static std::optional<XDNetplay::TrainerFaces> s_faces;
+  std::lock_guard lock(s_mutex);
+  const std::string disc_path = GetJString(env, path);
+  if (disc_path != s_path)
+  {
+    s_path = disc_path;
+    s_faces = XDNetplay::TrainerFaces::OpenDisc(disc_path);
+  }
+  const auto image = s_faces ? s_faces->Face(model_id) : std::nullopt;
+  if (!image)
+    return nullptr;
+  return ToJIntArray(env, std::vector<int>(image->argb.begin(), image->argb.end()));
 }
 
 }  // extern "C"

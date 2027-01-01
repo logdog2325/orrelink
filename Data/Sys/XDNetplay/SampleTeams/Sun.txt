@@ -1,0 +1,56 @@
+Shiftry (M) @ White Herb
+Ability: Chlorophyll
+EVs: 128 Atk / 24 Def / 4 SpA / 100 SpD / 252 Spe
+Lonely Nature
+- Solar Beam
+- Fake Out
+- Explosion
+- Protect
+
+Houndoom (M) @ Cheri Berry
+Ability: Flash Fire
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Overheat
+- Solar Beam
+- Crunch
+- Protect
+
+Starmie @ Twisted Spoon
+Ability: Natural Cure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Psychic
+- Ice Beam
+- Hidden Power [Fire]
+- Protect
+
+Aerodactyl (F) @ Lum Berry
+Ability: Pressure
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Rock Slide
+- Earthquake
+- Sunny Day
+- Protect
+
+Heraheart (Heracross) (F) @ Salac Berry
+Ability: Swarm
+Shiny: Yes
+EVs: 252 Atk / 4 SpD / 252 Spe
+Adamant Nature
+- Megahorn
+- Brick Break
+- Hidden Power [Rock]
+- Endure
+
+Marowak (F) @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 252 Atk / 4 SpD
+Adamant Nature
+- Earthquake
+- Hidden Power [Rock]
+- Swords Dance
+- Protect

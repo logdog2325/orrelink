@@ -1,0 +1,57 @@
+Marowak (F) @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 4 Atk / 252 SpD
+Adamant Nature
+- Earthquake
+- Hidden Power [Ghost]
+- Perish Song
+- Protect
+
+Arcanine (F) @ White Herb
+Ability: Intimidate
+EVs: 252 HP / 16 SpA / 92 SpD / 148 Spe
+Modest Nature
+IVs: 0 Atk
+- Overheat
+- Helping Hand
+- Safeguard
+- Protect
+
+Wobbuffet (F) @ Leftovers
+Ability: Shadow Tag
+EVs: 28 HP / 228 Def / 252 SpD
+Calm Nature
+IVs: 0 Atk
+- Counter
+- Mirror Coat
+- Encore
+- Charm
+
+Politoed (F) @ Iapapa Berry
+Ability: Damp
+EVs: 252 HP / 136 Def / 120 SpD
+Bold Nature
+IVs: 0 Atk
+- Perish Song
+- Waterfall
+- Protect
+- Hypnosis
+
+Snorlax (F) @ Quick Claw
+Ability: Thick Fat
+EVs: 144 HP / 16 Atk / 252 Def / 96 SpD
+Adamant Nature
+- Return
+- Self-Destruct
+- Shadow Ball
+- Protect
+
+Latias (F) @ Lum Berry
+Ability: Levitate
+EVs: 252 HP / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Reflect
+- Light Screen
+- Psychic
+- Dragon Claw

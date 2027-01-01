@@ -26,7 +26,6 @@ import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
 import org.dolphinemu.dolphinemu.features.xdnetplay.input.AutoMapper
 import org.dolphinemu.dolphinemu.features.xdnetplay.pbr.PbrSave
 import org.dolphinemu.dolphinemu.features.xdnetplay.pbr.PbrSaveFile
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
 import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
@@ -149,7 +148,7 @@ class PbrLauncherActivity : AppCompatActivity(), ThemeProvider {
         }
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 PbrLauncherScreen(
                     initialized = initialized,
                     nandImported = nandImported,

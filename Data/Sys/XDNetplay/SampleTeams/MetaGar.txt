@@ -1,0 +1,58 @@
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 164 HP / 252 Atk / 92 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Shadow Ball
+
+Gengar (M) @ White Herb
+Ability: Levitate
+Shiny: Yes
+EVs: 64 HP / 180 Atk / 12 SpD / 252 Spe
+Jolly Nature
+- Protect
+- Explosion
+- Swagger
+- Curse
+
+Latios (M) @ Cheri Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Psychic
+- Dragon Claw
+- Calm Mind
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Detect
+- Thunderbolt
+- Hidden Power [Grass]
+- Light Screen
+
+Salamence (F) @ Lum Berry
+Ability: Intimidate
+Shiny: Yes
+EVs: 220 Atk / 176 SpD / 112 Spe
+Adamant Nature
+- Dragon Dance
+- Hidden Power [Ghost]
+- Earthquake
+- Protect
+
+Medicham (F) @ Salac Berry
+Ability: Pure Power
+Shiny: Yes
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Fake Out
+- Brick Break
+- Shadow Ball
+- Detect

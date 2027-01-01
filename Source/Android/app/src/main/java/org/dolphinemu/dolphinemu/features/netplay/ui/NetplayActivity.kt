@@ -22,7 +22,7 @@ import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
-import org.dolphinemu.dolphinemu.ui.theme.DolphinTheme
+import org.dolphinemu.dolphinemu.features.xdnetplay.ui.OrreTheme
 import org.dolphinemu.dolphinemu.utils.NetworkHelper
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
 
@@ -82,7 +82,7 @@ class NetplayActivity : AppCompatActivity(), ThemeProvider {
             if (isHosting) FormatBridge.selectableFormats().toList() else emptyList()
 
         setContent {
-            DolphinTheme {
+            OrreTheme {
                 val hostActionResult = viewModel.hostActionResult.collectAsState().value
                 val roomFormat = viewModel.roomFormat.collectAsState().value
                 val sheetFormat = roomFormat ?: localFormat

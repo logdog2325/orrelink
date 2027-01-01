@@ -1,0 +1,56 @@
+Electrode @ White Herb
+Ability: Static
+EVs: 252 Atk / 28 SpA / 228 Spe
+Lonely Nature
+- Explosion
+- Thunder
+- Protect
+- Taunt
+
+Scizor @ Salac Berry
+Ability: Swarm
+EVs: 252 Atk / 252 Spe
+Hasty Nature
+IVs: 2 HP / 3 Def / 18 SpD / 30 Spe
+- Hidden Power [Bug]
+- Endure
+- Swords Dance
+- Reversal
+
+Starmie @ Petaya Berry
+Ability: Natural Cure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Endure
+- Psychic
+
+Rhydon @ Quick Claw
+Ability: Lightning Rod
+EVs: 96 HP / 252 Atk / 160 SpD
+Adamant Nature
+- Rock Blast
+- Helping Hand
+- Earthquake
+- Megahorn
+
+Gengar @ Charcoal
+Ability: Levitate
+EVs: 176 Atk / 156 SpA / 176 Spe
+Naive Nature
+- Fire Punch
+- Protect
+- Perish Song
+- Explosion
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 240 HP / 252 SpA / 16 Spe
+Modest Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Thunder Wave
+- Detect
+- Hidden Power [Ice]
