@@ -1,0 +1,58 @@
+From b6ee100995d81ae5fc547fdd53e97e6b38479c01 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:40:09 -0800
+Subject: [PATCH 197/198] Netplay: closing a room reaches every guest
+
+ENet stops at the first peer whose send fails, so the others were not told. The server thread is woken first, which can save up to a second.
+---
+ Source/Core/Core/NetPlayServer.cpp          |  4 +++-
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 10 ++++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index d406658ecb..a2ec0025b9 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -251,8 +251,9 @@ void DisconnectPeers(ENetHost* host)
+   {
+     ENetEvent event;
+     const int result = enet_host_service(host, &event, 10);
++    // ENet stops at the first peer whose send fails; the others get their turn in the next round.
+     if (result < 0)
+-      break;
++      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+     if (result > 0 && event.type == ENET_EVENT_TYPE_RECEIVE)
+       enet_packet_destroy(event.packet);
+   }
+@@ -277,6 +278,7 @@ NetPlayServer::~NetPlayServer()
+   if (is_connected)
+   {
+     m_do_loop = false;
++    Common::ENet::WakeupThread(m_server);  // it may sleep for a second otherwise
+     m_chunked_data_event.Set();
+     m_chunked_data_complete_event.Set();
+     if (m_chunked_data_thread.joinable())
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index 048c3ff6cb..ac0ee391e8 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -834,6 +834,16 @@ TEST_F(NetPlayRoom, ClosingDoesNotHang)
+   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+ }
+ 
++// Nobody else is in the room, so nothing is left to wait for.
++TEST_F(NetPlayRoom, ClosingAnEmptyRoomIsQuick)
++{
++  m_client.reset();
++  std::this_thread::sleep_for(std::chrono::milliseconds(200));
++  const auto start = std::chrono::steady_clock::now();
++  m_server.reset();
++  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));
++}
++
+ TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
+ {
+   RawGuest guest(m_server->GetPort());
+-- 
+2.39.5 (Apple Git-154)
+

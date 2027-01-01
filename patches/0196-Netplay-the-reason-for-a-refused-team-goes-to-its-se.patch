@@ -1,0 +1,114 @@
+From 21baa77d14d921aaba3166c5fa3f3261be368e7d Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:14:49 -0800
+Subject: [PATCH 196/198] Netplay: the reason for a refused team goes to its
+ sender and the host
+
+It can name a Pokemon of the team. Everybody else reads that a team was refused.
+---
+ Source/Core/Core/NetPlayServer.cpp          | 18 +++++++++-
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 37 +++++++++++++++++++++
+ 2 files changed, 54 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index c4b5a4fc1d..d406658ecb 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -1387,6 +1387,9 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+     constexpr size_t MAX_TEAM_TEXT = 16 * 1024;
+     std::string result;   // for the room: "<name> submitted a team: <result>"
+     std::string refusal;  // for the sender only
++    // The team itself was refused. The reason can name a Pokemon of it, so only the sender and
++    // the host, whose machine checked it, get to read it.
++    bool team_refused = false;
+     bool seats_changed = false;
+     bool staged;
+     {
+@@ -1426,6 +1429,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+         const XdTeamResult submitted = m_dialog->OnTeamSubmission(
+             player.name, text, XdTeamTarget{.device = seat - 1, .stage_serial = serial});
+         result = submitted.line;
++        team_refused = !submitted.applied;
+         if (submitted.applied)
+         {
+           std::lock_guard lkp(m_crit.players);
+@@ -1490,6 +1494,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+         if (m_dialog)
+           submitted = m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{});
+         result = submitted.line;
++        team_refused = !submitted.applied;
+         // Recorded even when the injection failed: after the reset above the slot holds only the
+         // host's data or this sender's, and OnTeamSubmission already stashed this sender's model.
+         m_xd_slot_owner = player.xd_serial;
+@@ -1506,8 +1511,19 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+     if (!refusal.empty())
+       SendResponseToPlayer(player, MessageID::ChatMessage, PlayerId{0}, refusal);
+     // Every client shows this line, the host's own included, so the host UI is not told directly.
+-    if (!result.empty())
++    if (!result.empty() && !team_refused)
+       SendChatMessage(fmt::format("{} submitted a team: {}", player.name, result));
++    if (!result.empty() && team_refused)
++    {
++      std::lock_guard lkp(m_crit.players);
++      for (const Client& client : std::views::values(m_players))
++      {
++        const bool knows = client.pid == player.pid || client.IsHost();
++        SendResponseToPlayer(client, MessageID::ChatMessage, PlayerId{0},
++                             fmt::format("{} submitted a team: {}", player.name,
++                                         knows ? result : std::string("team refused")));
++      }
++    }
+   }
+   break;
+ 
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index 8a3897eefe..048c3ff6cb 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -879,6 +879,43 @@ TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
+   EXPECT_EQ(in, submit(false));
+ }
+ 
++TEST_F(NetPlayRoom, RefusalReasonIsNotForEverybody)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
++  TestUI watcher_ui;
++  watcher_ui.game = m_ui.game;
++  NetPlay::NetPlayClient watcher("127.0.0.1", m_server->GetPort(), &watcher_ui, "Watcher",
++                                 NetPlay::NetTraversalConfig{});
++  ASSERT_TRUE(watcher.IsConnected()) << watcher_ui.Chat();
++
++  m_ui.SetTeamResult({.applied = false, .line = "team not applied - Mewtwo is banned"});
++  sf::Packet team;
++  team << NetPlay::MessageID::TeamData << std::string("made up");
++  guest.Send(team);
++  std::string told;
++  EXPECT_TRUE(guest.WaitFor([&](sf::Packet& packet) {
++    NetPlay::MessageID id;
++    packet >> id;
++    if (id != NetPlay::MessageID::ChatMessage)
++      return false;
++    NetPlay::PlayerId from;
++    packet >> from >> told;
++    return told.find("submitted a team") != std::string::npos;
++  }));
++  EXPECT_NE(std::string::npos, told.find("Mewtwo")) << told;
++  EXPECT_TRUE(Eventually([&] { return m_ui.Chat().find("Mewtwo") != std::string::npos; }));
++  EXPECT_TRUE(Eventually(
++      [&] { return watcher_ui.Chat().find("team refused") != std::string::npos; }));
++  EXPECT_EQ(std::string::npos, watcher_ui.Chat().find("Mewtwo")) << watcher_ui.Chat();
++
++  // An accepted one is announced to the whole room as before.
++  m_ui.SetTeamResult({.applied = true, .line = "6 Pokemon written"});
++  guest.Send(team);
++  EXPECT_TRUE(Eventually(
++      [&] { return watcher_ui.Chat().find("6 Pokemon written") != std::string::npos; }));
++}
++
+ TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
+ {
+   RawGuest guest(m_server->GetPort());
+-- 
+2.39.5 (Apple Git-154)
+

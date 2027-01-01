@@ -1,0 +1,99 @@
+From b639c59908197414dfa74ed1e35da2d28324f320 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:40:10 -0800
+Subject: [PATCH 198/198] Netplay: a refused team leaves the host's spare team
+ in the slot
+
+The format checks took the spare team for the guest's and could send its reason, which can name a Pokemon, to the guest.
+---
+ Source/Core/Core/NetPlayServer.cpp          | 10 +++--
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 45 +++++++++++++++++++++
+ 2 files changed, 52 insertions(+), 3 deletions(-)
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index a2ec0025b9..1864679843 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -3705,8 +3705,9 @@ XdStartClaim NetPlayServer::ClaimXdStart()
+   // The announce goes out async, so it reaches everyone before StartGame and before any core runs.
+   if (claim.opponent != 0 && stale && !ResetXdSlotLocked(/*announce=*/true))
+     claim.slot_busy = true;
+-  // Not stale (or just reset): a nonzero owner is the seated opponent.
+-  claim.slot_is_guest = m_xd_slot_owner != 0;
++  // Not stale (or just reset): a nonzero owner is the seated opponent. Until a team of theirs is
++  // accepted the slot still holds the host's spare one.
++  claim.slot_is_guest = m_xd_slot_owner != 0 && m_xd_slot_team_in;
+   claim.slot_owner_name = m_xd_slot_owner_name;
+   // Leaves are not frozen: the start checks this pid is still here before it begins.
+   m_xd_start_opponent = claim.opponent;
+@@ -3761,7 +3762,10 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
+   {
+     std::lock_guard lkp(m_crit.players);
+     const PlayerId opponent = GetXdOpponentLocked();
+-    if (m_xd_slot_owner == 0)
++    // A player whose team was refused owns the slot, but it still holds the host's spare team. The
++    // orphan mark is not such a player: that slot holds a team from before.
++    if (m_xd_slot_owner == 0 ||
++        (!m_xd_slot_team_in && m_xd_slot_owner != XD_SLOT_OWNER_ORPHANED))
+     {
+       change.slot.state = XdSlotState::Spare;
+     }
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index ac0ee391e8..072b621928 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -889,6 +889,51 @@ TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
+   EXPECT_EQ(in, submit(false));
+ }
+ 
++// A refused team never reaches the slot, so what is judged there is the host's spare team and its
++// reason must not go to the guest.
++TEST_F(NetPlayRoom, RefusedTeamLeavesTheHostsSpare)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
++  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++
++  const auto submit = [&](bool applied) {
++    m_ui.SetTeamResult({.applied = applied, .line = applied ? "fine" : "team not applied - no"});
++    sf::Packet team;
++    team << NetPlay::MessageID::TeamData << std::string("made up");
++    guest.Send(team);
++    return guest.WaitFor([&](sf::Packet& packet) {
++      NetPlay::MessageID id;
++      packet >> id;
++      if (id != NetPlay::MessageID::ChatMessage)
++        return false;
++      NetPlay::PlayerId from;
++      std::string text;
++      packet >> from >> text;
++      return text.find("submitted a team") != std::string::npos;
++    });
++  };
++  const auto slot = [&] { return m_server->SetXdFormat(1, nullptr, "").slot.state; };
++  const auto starts_as_guest = [&] {
++    NetPlay::NetPlayServer::XdStartFreeze freeze(*m_server);
++    return freeze.Claim().slot_is_guest;
++  };
++
++  ASSERT_TRUE(submit(false));
++  EXPECT_EQ(NetPlay::XdSlotState::Spare, slot());
++  EXPECT_FALSE(starts_as_guest());
++  ASSERT_TRUE(submit(true));
++  EXPECT_EQ(NetPlay::XdSlotState::Guest, slot());
++  EXPECT_TRUE(starts_as_guest());
++  // The accepted one is still in the slot.
++  ASSERT_TRUE(submit(false));
++  EXPECT_EQ(NetPlay::XdSlotState::Guest, slot());
++  EXPECT_TRUE(starts_as_guest());
++  // Once the host has watched, that team is nobody's, and not the host's spare either.
++  m_client->SendXdWatch(true);
++  EXPECT_TRUE(Eventually([&] { return slot() == NetPlay::XdSlotState::Orphan; }));
++}
++
+ TEST_F(NetPlayRoom, RefusalReasonIsNotForEverybody)
+ {
+   RawGuest guest(m_server->GetPort());
+-- 
+2.39.5 (Apple Git-154)
+

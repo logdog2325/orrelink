@@ -1,0 +1,26 @@
+From 3e8c187d6b001a419f0ce0df7a5f09e39678afb5 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:14:47 -0800
+Subject: [PATCH 193/198] Netplay: wake-up address in network byte order
+
+127.0.0.1 was written for little-endian machines only.
+---
+ Source/Core/Common/ENet.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/Source/Core/Common/ENet.cpp b/Source/Core/Common/ENet.cpp
+index f99c4476c5..fd98eeeadf 100644
+--- a/Source/Core/Common/ENet.cpp
++++ b/Source/Core/Common/ENet.cpp
+@@ -18,7 +18,7 @@ void WakeupThread(ENetHost* host)
+     address.port = host->address.port;
+   else
+     enet_socket_get_address(host->socket, &address);
+-  address.host = 0x0100007f;  // localhost
++  address.host = ENET_HOST_TO_NET_32(0x7f000001);  // localhost, in network byte order
+   u8 byte = 0;
+   ENetBuffer buf;
+   buf.data = &byte;
+-- 
+2.39.5 (Apple Git-154)
+

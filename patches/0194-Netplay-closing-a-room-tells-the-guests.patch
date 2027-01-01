@@ -1,0 +1,116 @@
+From 69ae5d15841f4f128f3fbc9143b1671521e7f29a Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:14:48 -0800
+Subject: [PATCH 194/198] Netplay: closing a room tells the guests
+
+The disconnects were queued but never sent, so guests waited for their own timeout. Waits half a second at most.
+---
+ Source/Core/Core/NetPlayServer.cpp          | 29 ++++++++++++++++++++
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 30 ++++++++++++++++++++-
+ 2 files changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index 2904377b46..3c07520771 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -231,6 +231,34 @@ constexpr const char* MULTI_DELAY_LIMIT_LINE =
+     "Input delay is at its limit for this room. Expect slowdown.";
+ }  // namespace
+ 
++namespace
++{
++// Tells every guest that the room is gone; without this they wait for their own timeout. Waits for
++// their answers for half a second at most.
++void DisconnectPeers(ENetHost* host)
++{
++  for (size_t i = 0; i < host->peerCount; ++i)
++    enet_peer_disconnect(&host->peers[i], 0);  // does nothing for one that is already leaving
++  enet_host_flush(host);
++
++  const auto all_gone = [host] {
++    return std::all_of(host->peers, host->peers + host->peerCount, [](const ENetPeer& peer) {
++      return peer.state == ENET_PEER_STATE_DISCONNECTED;
++    });
++  };
++  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
++  while (!all_gone() && std::chrono::steady_clock::now() < end)
++  {
++    ENetEvent event;
++    const int result = enet_host_service(host, &event, 10);
++    if (result < 0)
++      break;
++    if (result > 0 && event.type == ENET_EVENT_TYPE_RECEIVE)
++      enet_packet_destroy(event.packet);
++  }
++}
++}  // namespace
++
+ NetPlayServer::~NetPlayServer()
+ {
+   // A guest's submitted team lives in the host's socket-3 save; hand that save
+@@ -254,6 +282,7 @@ NetPlayServer::~NetPlayServer()
+     if (m_chunked_data_thread.joinable())
+       m_chunked_data_thread.join();
+     m_thread.join();
++    DisconnectPeers(m_server);
+     enet_host_destroy(m_server);
+ 
+     if (Common::g_MainNetHost.get() == m_server)
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index b4e4bf88b5..1c7d8cc5b6 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -523,6 +523,7 @@ public:
+   std::string chat;
+   std::atomic<int> started{0};
+   std::atomic<int> aborted{0};
++  std::atomic<int> lost{0};
+ 
+   std::string Chat()
+   {
+@@ -556,7 +557,7 @@ public:
+   void OnPadBufferChanged(u32) override {}
+   void OnHostInputAuthorityChanged(bool) override {}
+   void OnDesync(u32, const std::string&) override {}
+-  void OnConnectionLost() override {}
++  void OnConnectionLost() override { ++lost; }
+   void OnConnectionError(const std::string& msg) override { AppendChat("error: " + msg); }
+   void OnTraversalError(Common::TraversalClient::FailureReason) override {}
+   void OnTraversalStateChanged(Common::TraversalClient::State) override {}
+@@ -799,6 +800,33 @@ TEST_F(NetPlayRoom, TwoRealClientsStart)
+   EXPECT_EQ(0, m_ui.aborted);
+ }
+ 
++TEST_F(NetPlayRoom, ClosingTellsTheGuests)
++{
++  TestUI guest_ui;
++  guest_ui.game = m_ui.game;
++  NetPlay::NetPlayClient guest("127.0.0.1", m_server->GetPort(), &guest_ui, "Guest",
++                               NetPlay::NetTraversalConfig{});
++  ASSERT_TRUE(guest.IsConnected()) << guest_ui.Chat();
++  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++  m_client.reset();
++  EXPECT_EQ(0, guest_ui.lost);
++  m_server.reset();
++  EXPECT_TRUE(Eventually([&] { return guest_ui.lost == 1; }));
++}
++
++// A guest that does not answer any more.
++TEST_F(NetPlayRoom, ClosingDoesNotHang)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
++  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++  m_client.reset();
++  const auto start = std::chrono::steady_clock::now();
++  m_server.reset();
++  // The server's own thread may take a second to notice, then half a second for the guest.
++  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
++}
++
+ TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
+ {
+   RawGuest guest(m_server->GetPort());
+-- 
+2.39.5 (Apple Git-154)
+

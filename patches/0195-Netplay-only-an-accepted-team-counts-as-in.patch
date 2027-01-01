@@ -1,0 +1,157 @@
+From 08e60a40e4959ac95492ca5f8b4cca8ed99a2685 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:14:48 -0800
+Subject: [PATCH 195/198] Netplay: only an accepted team counts as in
+
+The seats message showed a 1v1 opponent's refused team as in. Slot ownership and the message format are unchanged.
+---
+ Source/Core/Core/NetPlayServer.cpp          | 13 +++--
+ Source/Core/Core/NetPlayServer.h            |  3 ++
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 54 ++++++++++++++++++++-
+ 3 files changed, 66 insertions(+), 4 deletions(-)
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index 3c07520771..c4b5a4fc1d 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -1486,12 +1486,17 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+       {
+         // The write completes synchronously here, before the chat ack below and
+         // therefore before any Start can read the file.
+-        result = m_dialog ? m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{}).line :
+-                            std::string{};
++        XdTeamResult submitted;
++        if (m_dialog)
++          submitted = m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{});
++        result = submitted.line;
+         // Recorded even when the injection failed: after the reset above the slot holds only the
+         // host's data or this sender's, and OnTeamSubmission already stashed this sender's model.
+         m_xd_slot_owner = player.xd_serial;
+         m_xd_slot_owner_name = player.name;
++        // A refused team leaves an accepted one of the same player in place.
++        if (submitted.applied)
++          m_xd_slot_team_in = true;
+         seats_changed = true;
+       }
+     }
+@@ -1524,6 +1529,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+       if (m_xd_slot_owner != 0)
+       {
+         m_xd_slot_owner = XD_SLOT_OWNER_ORPHANED;
++        m_xd_slot_team_in = false;
+         teams_reset = true;
+       }
+       std::lock_guard lkp(m_crit.players);
+@@ -3503,6 +3509,7 @@ bool NetPlayServer::ResetXdSlotLocked(bool announce)
+   if (announce)
+     SendChatMessage(fmt::format("{}'s submitted team was cleared.", m_xd_slot_owner_name));
+   m_xd_slot_owner = 0;
++  m_xd_slot_team_in = false;
+   m_xd_slot_owner_name.clear();
+   return true;
+ }
+@@ -3532,7 +3539,7 @@ void NetPlayServer::SendXdSeats()
+       continue;
+     const Client& holder = m_players.at(seats[i]);
+     const bool team_in = staged ? holder.xd_stage :
+-                                  (m_xd_slot_owner != 0 && holder.xd_serial == m_xd_slot_owner);
++                                  (m_xd_slot_team_in && holder.xd_serial == m_xd_slot_owner);
+     if (team_in)
+       team_bits |= static_cast<u8>(1u << i);
+   }
+diff --git a/Source/Core/Core/NetPlayServer.h b/Source/Core/Core/NetPlayServer.h
+index 6536539d0b..478c8b74a7 100644
+--- a/Source/Core/Core/NetPlayServer.h
++++ b/Source/Core/Core/NetPlayServer.h
+@@ -474,6 +474,9 @@ private:
+   // host's own data is there, and that player's name for the "cleared" line.
+   std::atomic<u32> m_xd_slot_owner{0};
+   std::string m_xd_slot_owner_name;
++  // Whether a team of that player was accepted into the slot. The owner is recorded for a refused
++  // one as well.
++  std::atomic<bool> m_xd_slot_team_in{false};
+   // An m_xd_slot_owner that matches no connection: the slot holds a team nobody may play (the host
+   // switched between playing and watching), so it reads stale and is reset before its next use.
+   static constexpr u32 XD_SLOT_OWNER_ORPHANED = 0xFFFFFFFF;
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index 1c7d8cc5b6..8a3897eefe 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -521,6 +521,7 @@ public:
+   std::shared_ptr<const UICommon::GameFile> game;
+   std::mutex mutex;
+   std::string chat;
++  NetPlay::XdTeamResult team_result;
+   std::atomic<int> started{0};
+   std::atomic<int> aborted{0};
+   std::atomic<int> lost{0};
+@@ -543,7 +544,13 @@ public:
+   NetPlay::XdTeamResult OnTeamSubmission(const std::string&, const std::string&,
+                                          const NetPlay::XdTeamTarget&) override
+   {
+-    return {};
++    std::lock_guard lk(mutex);
++    return team_result;
++  }
++  void SetTeamResult(NetPlay::XdTeamResult result)
++  {
++    std::lock_guard lk(mutex);
++    team_result = std::move(result);
+   }
+   bool OnXdGuestSlotReset() override { return true; }
+   void OnRoomClosed() override {}
+@@ -827,6 +834,51 @@ TEST_F(NetPlayRoom, ClosingDoesNotHang)
+   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+ }
+ 
++TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
++  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++
++  // Sends a team and returns the "team in" bits of the next seats message.
++  const auto submit = [&](bool applied) {
++    m_ui.SetTeamResult({.applied = applied, .line = applied ? "fine" : "team not applied - no"});
++    sf::Packet team;
++    team << NetPlay::MessageID::TeamData << std::string("made up");
++    guest.Send(team);
++    std::optional<int> bits;
++    bool answered = false;
++    guest.WaitFor([&](sf::Packet& packet) {
++      NetPlay::MessageID id;
++      packet >> id;
++      if (id == NetPlay::MessageID::XdSeats)
++      {
++        u8 kind, team_bits;
++        std::array<NetPlay::PlayerId, 3> seats;
++        packet >> kind;
++        for (NetPlay::PlayerId& seat : seats)
++          packet >> seat;
++        packet >> team_bits;
++        bits = team_bits;
++      }
++      if (id == NetPlay::MessageID::ChatMessage)
++      {
++        NetPlay::PlayerId from;
++        std::string text;
++        packet >> from >> text;
++        answered = text.find("submitted a team") != std::string::npos;
++      }
++      return answered && bits.has_value();
++    });
++    return bits.value_or(-1);
++  };
++  EXPECT_EQ(0, submit(false));
++  const int in = submit(true);
++  EXPECT_GT(in, 0);
++  // The accepted one is still in the slot.
++  EXPECT_EQ(in, submit(false));
++}
++
+ TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
+ {
+   RawGuest guest(m_server->GetPort());
+-- 
+2.39.5 (Apple Git-154)
+
