@@ -1427,9 +1427,10 @@ private:
       if (!other.future)
       {
         other.future = 3;
-        other.future_damage = std::int16_t(
-            m_random.Chance(slot.accuracy) ?
-                Damage(f, w, side, own.active, k, other.active) * 0.925f : 0.0f);
+        const float damage = m_random.Chance(slot.accuracy) ?
+                                 Damage(f, w, side, own.active, k, other.active) * 0.925f :
+                                 0.0f;
+        other.future_damage = std::int16_t(std::min(damage, 30000.0f));
       }
       return;
     }
@@ -2590,7 +2591,7 @@ void Prepare(const State& state, Fixed* fixed, World* world)
         if (fixed->cards[1 - s][i].slots[k].fx == Fx::Future)
         {
           half.future_damage = std::int16_t(
-              Damage(*fixed, *world, 1 - s, i, k, half.active) * 0.8f);
+              std::min(Damage(*fixed, *world, 1 - s, i, k, half.active) * 0.8f, 30000.0f));
         }
       }
     }

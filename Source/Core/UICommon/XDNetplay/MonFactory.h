@@ -23,7 +23,7 @@ namespace XDNetplay::MonFactory
 //  - origins: met level = current level, game of origin 3 (Emerald),
 //    ball 4 (Poke Ball), OT gender male, met location 0
 //  - PP = 35 for every non-empty move slot, 0 otherwise, PP bonuses 0
-//  - contest stats, ribbons, status, pokerus all 0
+//  - contest stats, ribbons (but for Mew and Deoxys), status, pokerus all 0
 //
 // The PID is chosen deterministically to satisfy, in priority order: nature
 // (PID % 25), ability slot (PID & 1), gender (PID low byte vs the species

@@ -282,7 +282,8 @@ QComboBox* MakeStyleCombo(XDNetplay::StyleCombo::Table table, int id)
 {
   auto* combo = new QComboBox;
   combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  combo->setMinimumContentsLength(16);
+  // Nearly all trainers fit with their "(no portrait)".
+  combo->setMinimumContentsLength(table == XDNetplay::StyleCombo::Table::Model ? 23 : 16);
   XDNetplay::StyleCombo::Populate(combo, table);
   XDNetplay::StyleCombo::SelectId(combo, id);
   return combo;
@@ -1895,7 +1896,6 @@ void XDLauncherDialog::OnWatchBattle()
     player.model = MakeStyleCombo(StyleCombo::Table::Model, Config::Get(*player.model_setting));
     player.model->setAccessibleName(tr("Trainer of %1").arg(name));
     QLabel* const face = StyleCombo::MakeFacePreview(132);
-    face->setWordWrap(true);  // for the note that a trainer has no picture
     StyleCombo::ShowFaces(player.model, face, disc_path);
     const std::string stored_team = Config::Get(*player.team_setting);
     player.team = MakeTeamCombo(stored_team);
@@ -1979,11 +1979,8 @@ void XDLauncherDialog::OnChangePracticeOpponent()
   name_edit->setToolTip(
       tr("Up to 7 characters. Characters that the GBA games cannot show are dropped."));
 
-  auto* model_combo = new QComboBox;
-  model_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  model_combo->setMinimumContentsLength(16);
+  auto* model_combo = MakeStyleCombo(StyleCombo::Table::Model, 0);
   model_combo->setToolTip(tr("The trainer the bot appears as in battle."));
-  StyleCombo::Populate(model_combo, StyleCombo::Table::Model);
   QLabel* const face = StyleCombo::MakeFacePreview(132);
 
   const std::string stored_team = Config::Get(Config::MAIN_XD_PRACTICE_TEAM);

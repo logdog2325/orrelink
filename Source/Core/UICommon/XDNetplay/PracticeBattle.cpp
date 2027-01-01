@@ -69,6 +69,9 @@ Bot::Format BotFormat(int format_key_value)
     return Bot::Format::Ou;
   case FormatRules::FORMAT_REALGAM:
   case FormatRules::FORMAT_REALGAM_CLASSIC:
+  // Most of the games behind the Realgam numbers were Orre Unlimited.
+  case FormatRules::FORMAT_ORRE_UNLIMITED:
+  case FormatRules::FORMAT_HOENN_UNLIMITED:
     return Bot::Format::Realgam;
   default:
     return Bot::Format::OrreColosseum;

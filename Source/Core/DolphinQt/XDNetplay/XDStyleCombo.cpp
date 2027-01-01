@@ -7,11 +7,14 @@
 #include <optional>
 #include <span>
 
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QIcon>
 #include <QLabel>
 #include <QPixmap>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStyledItemDelegate>
 
@@ -107,6 +110,36 @@ protected:
   }
 };
 
+// Makes a combo's list as wide as its longest entry; the closed box may be narrower.
+void WidenList(QComboBox* combo)
+{
+  QAbstractItemView* const view = combo->view();
+  view->ensurePolished();
+  view->setMinimumWidth(view->sizeHintForColumn(0) + view->verticalScrollBar()->sizeHint().width() +
+                        OrreStyle::Px(12));
+}
+
+// The font that counts is known once the combo shows.
+class ListWidener final : public QObject
+{
+public:
+  explicit ListWidener(QComboBox* combo) : QObject(combo), m_combo(combo)
+  {
+    combo->installEventFilter(this);
+  }
+
+protected:
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    if (object == m_combo && event->type() == QEvent::Show)
+      WidenList(m_combo);
+    return QObject::eventFilter(object, event);
+  }
+
+private:
+  QComboBox* m_combo;
+};
+
 const std::map<int, QPixmap>& Faces(const std::string& disc_path)
 {
   static std::string s_path;
@@ -159,6 +192,7 @@ QLabel* MakeFacePreview(int width)
   auto* const label = new QLabel;
   label->setFixedSize(OrreStyle::Px(width), OrreStyle::Px(width * 3 / 4));
   label->setAlignment(Qt::AlignCenter);
+  label->setWordWrap(true);  // for the note that a trainer has no picture
   return label;
 }
 
@@ -173,7 +207,12 @@ void ShowFaces(QComboBox* combo, QLabel* preview, const std::string& disc_path)
   // Small in the closed box, which keeps its height, and larger in the list.
   combo->setIconSize(faces.empty() ? QSize(0, 0) : QSize(OrreStyle::Px(28), OrreStyle::Px(21)));
   if (!dynamic_cast<FaceDelegate*>(combo->itemDelegate()))
+  {
     combo->setItemDelegate(new FaceDelegate(combo));
+    new ListWidener(combo);
+  }
+  if (combo->isVisible())
+    WidenList(combo);
 
   const auto show = [combo, preview](int index) {
     const int id = combo->itemData(index).toInt();

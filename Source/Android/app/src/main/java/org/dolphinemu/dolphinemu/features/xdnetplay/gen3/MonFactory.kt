@@ -12,7 +12,7 @@ package org.dolphinemu.dolphinemu.features.xdnetplay.gen3
  *    ball 4 (Poke Ball), OT gender male, met location 0
  *  - three PP Ups on every non-empty move slot and current PP at the true
  *    maximum for that move ([Gen3MovePp]); an empty slot carries neither
- *  - contest stats, ribbons, status, pokerus all 0
+ *  - contest stats, ribbons (but for Mew and Deoxys), status, pokerus all 0
  *
  * The PID is chosen deterministically to satisfy, in priority order:
  * nature (unsigned PID % 25), ability slot (PID & 1), gender (PID low byte
@@ -22,6 +22,9 @@ package org.dolphinemu.dolphinemu.features.xdnetplay.gen3
  * never infinite.
  */
 object MonFactory {
+    private const val SPECIES_MEW = 151
+    private const val SPECIES_DEOXYS = 410   // the game's own number, not the National Dex one
+    private const val OBEDIENCE_BIT = 1 shl 31
     private const val LANGUAGE_ENGLISH = 0x0202
     private const val PP_UPS = 3             // competitive sets assume all three
     private const val GAME_EMERALD = 3
@@ -134,6 +137,11 @@ object MonFactory {
             mon.pp[i] = Gen3MovePp.maxPp(moveIds[i], PP_UPS)
         }
         mon.evs = evs
+        // Mew and Deoxys carry the obedience bit, as the ones from events do. Without it XD refuses
+        // the team after the link upload and waits at the GBA screen for good.
+        if (mon.species == SPECIES_MEW || mon.species == SPECIES_DEOXYS) {
+            mon.ribbons = mon.ribbons or OBEDIENCE_BIT
+        }
         mon.metLocation = 0
         mon.origins = (level and 0x7F) or
             ((GAME_EMERALD and 0xF) shl 7) or

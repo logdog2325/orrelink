@@ -13,6 +13,9 @@ namespace XDNetplay::MonFactory
 {
 namespace
 {
+constexpr u32 SPECIES_MEW = 151;
+constexpr u32 SPECIES_DEOXYS = 410;  // the game's own number, not the National Dex one
+constexpr u32 OBEDIENCE_BIT = 1u << 31;
 constexpr u32 LANGUAGE_ENGLISH = 0x0202;
 // Competitive sets assume every move has all three PP Ups on it.
 constexpr int PP_UPS = 3;
@@ -301,6 +304,10 @@ std::optional<Gen3Mon> Build(const ShowdownSet& set, const Gen3Data& data,
     mon.pp[i] = static_cast<u32>(Gen3Data::MoveMaxPp(static_cast<int>(move_ids[i]), PP_UPS));
   for (size_t i = 0; i < 6; i++)
     mon.evs[i] = static_cast<u32>(evs[i]);
+  // Mew and Deoxys carry the obedience bit, as the ones from events do. Without it XD refuses the
+  // team after the link upload and waits at the GBA screen for good.
+  if (mon.species == SPECIES_MEW || mon.species == SPECIES_DEOXYS)
+    mon.ribbons |= OBEDIENCE_BIT;
   mon.met_location = 0;
   mon.origins = (static_cast<u32>(level) & 0x7F) | ((GAME_EMERALD & 0xF) << 7) |
                 ((BALL_POKE & 0xF) << 11) | ((OT_GENDER_MALE & 1) << 15);

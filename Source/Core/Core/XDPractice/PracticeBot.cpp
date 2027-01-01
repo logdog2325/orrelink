@@ -2102,8 +2102,15 @@ void FillUnknown(Mon* mon, int level, Format format)
                                  [&](const Usual& x) { return x.species == mon->species; });
     realgam = it == std::end(Realgam::USUAL) ? nullptr : &*it;
   }
+  // Who mostly has its second ability in the sample teams and in the teams people showed: Dugtrio,
+  // Electrode, Marowak, Starmie, Snorlax, Togetic, Politoed, Houndoom.
+  constexpr int SECOND[] = {51, 101, 105, 121, 143, 176, 186, 229};
+  const bool second = std::find(std::begin(SECOND), std::end(SECOND), mon->species) !=
+                      std::end(SECOND);
+  if (!mon->ability && realgam)
+    mon->ability = realgam->ability;
   if (!mon->ability)
-    mon->ability = realgam && realgam->ability ? realgam->ability : species.ability;
+    mon->ability = second ? species.ability2 : species.ability;
 
   const auto add = [&](int id, int type) {
     for (const MoveSlot& slot : mon->moves)

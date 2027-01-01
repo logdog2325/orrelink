@@ -66,19 +66,18 @@ enum ConditionId
   HasLightScreen = 0x49,
   HasSpikes = 0x4A,
   HasSafeguard = 0x4B,
-  LastingRain = 0x4F,
-  LastingSun = 0x50,
+  LastingSun = 0x4F,
+  LastingRain = 0x50,
   LastingSand = 0x51,
   Hailing = 0x53,
-  Raining = 0x54,
-  Sunny = 0x55,
+  Sunny = 0x54,
+  Raining = 0x55,
   Sandy = 0x56,
 };
 
 // The question XD sends over the link, in words: a header, the side's Pokemon in battle, and what
 // stands on each position.
 constexpr size_t HEADER_WORDS = 9, MON_WORDS = 85, POSITION_WORDS = 6;
-constexpr int FOREVER = 1 << 20;
 constexpr std::uint8_t FIGHT = 1, SWITCH = 2, GIVE_UP = 3;
 constexpr std::uint8_t NO_TARGET = 0xF7, STRUGGLE_TARGET = 0xFF;
 // Now and then the GBA's word for a move has this for a target, left over from the buttons it
@@ -91,18 +90,13 @@ enum MoveId
   LightScreen = 113,
   Reflect = 115,
   Disable = 50,
-  Substitute = 164,
   Protect = 182,
   Detect = 197,
   Endure = 203,
   PerishSong = 195,
-  Sandstorm = 201,
   HealBell = 215,
   Safeguard = 219,
   Encore = 227,
-  RainDance = 240,
-  SunnyDay = 241,
-  Hail = 258,
   Torment = 259,
   Taunt = 269,
   Ingrain = 275,
@@ -242,17 +236,21 @@ MoveSlot SlotFor(int move, const TeamMon& mon)
   return {move, move == HIDDEN_POWER ? HiddenPowerType(mon.ivs) : 0, move != 0};
 }
 
-// Weather that comes with a Pokemon (National Dex).
-Weather WeatherOf(int dex)
+Weather WeatherOf(const Condition& weather)
 {
-  switch (dex)
+  switch (weather.id)
   {
-  case 248:
-    return Weather::Sand;
-  case 382:
+  case LastingRain:
+  case Raining:
     return Weather::Rain;
-  case 383:
+  case LastingSun:
+  case Sunny:
     return Weather::Sun;
+  case LastingSand:
+  case Sandy:
+    return Weather::Sand;
+  case Hailing:
+    return Weather::Hail;
   default:
     return Weather::None;
   }
@@ -557,7 +555,6 @@ Key Session::Tap(std::uint64_t milliseconds)
 void Session::Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read)
 {
   Position& place = m_positions[position];
-  const bool leads = place.species == 0;
   // Left standing and neither sent away nor passing its place on: by choice.
   const bool forced = place.passing ||
                       (m_last.actor >= 0 &&
@@ -608,31 +605,6 @@ void Session::Enter(int position, std::uint32_t pokemon, int species, const Read
   {
     known.ability = NATURAL_CURE;
   }
-
-  if (const Weather weather = WeatherOf(DexNumber(species)); weather != Weather::None)
-  {
-    // Of the Pokemon that open the battle the slowest brings its weather last.
-    const float speed = leads ? SpeedOfLead(position, species) : 0;
-    if (leads && m_lead_speed > 0 && speed >= m_lead_speed)
-      return;
-    m_lead_speed = speed;
-    m_weather = weather;
-    m_weather_until = FOREVER;
-  }
-}
-
-// The bot's own is known, the other side's is the usual one.
-float Session::SpeedOfLead(int position, int species) const
-{
-  if (IsOwn(position))
-  {
-    const auto it = std::ranges::find(m_team, species, &TeamMon::species);
-    return it == m_team.end() ? 1.0f : float(std::max(1, it->stats[4]));
-  }
-  Mon mon;
-  mon.species = DexNumber(species);
-  FillUnknown(&mon, 100, m_format);
-  return float(mon.stats[4]);
 }
 
 // What the last move did, once it is over.
@@ -648,22 +620,6 @@ void Session::Settle()
   constexpr int RECHARGING[] = {63, 307, 308, 338};
   switch (last.move)
   {
-  case RainDance:
-  case SunnyDay:
-  case Sandstorm:
-  case Hail:
-  {
-    const Weather called = last.move == RainDance ? Weather::Rain :
-                           last.move == SunnyDay  ? Weather::Sun :
-                           last.move == Sandstorm ? Weather::Sand :
-                                                    Weather::Hail;
-    // It fails in the same weather, which then ends when it would have, or never.
-    if (called == m_weather && last.turn < m_weather_until)
-      return;
-    m_weather = called;
-    m_weather_until = until;
-    return;
-  }
   case Reflect:
     side.reflect_until = std::max(side.reflect_until, until);
     return;
@@ -677,9 +633,6 @@ void Session::Settle()
   case Detect:
   case Endure:
     actor.protect_turn = last.turn;
-    return;
-  case Substitute:
-    actor.substitute = true;
     return;
   case Ingrain:
     actor.cannot_leave = true;
@@ -725,8 +678,6 @@ void Session::Settle()
   constexpr int CONFUSING[] = {48, 109, 186, 207, 223, 260, 298};
   constexpr int HOLDING[] = {20, 35, 83, 128, 250, 328};
   constexpr int BLOCKING[] = {169, 212, 335};
-  if (IsAttack(last.move))
-    target.substitute = false;
   if (OneOf(last.move, CONFUSING))
     target.confused_until = last.turn + 3;
   if (OneOf(last.move, HOLDING))
@@ -777,9 +728,6 @@ void Session::Field(const ReadByte& read)
     m_known = {};
     m_past = {};
     m_last = {};
-    m_weather = Weather::None;
-    m_weather_until = -1;
-    m_lead_speed = 0;
     m_plan.reset();
     m_plan_turn = -1;
     m_thought.reset();
@@ -1184,7 +1132,7 @@ bool Session::Ask(const ReadByte& read)
   const size_t foes = AllSixBattle(m_format) && !m_foes.empty() ? m_foes.size() : party;
   foe.unseen = std::max(0, int(std::min<size_t>(foes, 6)) - int(m_seen.size()));
 
-  q.state.weather = m_turn < m_weather_until ? m_weather : Weather::None;
+  q.state.weather = WeatherOf(ReadCondition(read, FLOOR_WEATHER));
   for (int side = 0; side < 2; ++side)
   {
     const SideEffects& effects = m_sides[side == 0 ? m_side : 1 - m_side];
@@ -1225,7 +1173,10 @@ bool Session::Ask(const ReadByte& read)
     mon.recharging = place.recharge_turn >= 0 && place.recharge_turn == m_turn - 1;
     mon.confused = m_turn <= place.confused_until;
     mon.seeded = place.seeded;
-    mon.substitute = place.substitute;
+    mon.substitute = ReadCondition(read, POSITIONS[i] + POSITION_CONDITIONS +
+                                             std::uint32_t(HasSubstitute - Confused) *
+                                                 CONDITION_SIZE)
+                         .on;
     mon.perish = place.perish_turn >= 0 ? std::max(1, place.perish_turn + 4 - m_turn) : 0;
     mon.trapped = place.cannot_leave || m_turn <= place.held_until;
 
@@ -1310,26 +1261,7 @@ void Session::AskSingles(const ReadByte& read)
   out.past = m_past;
 
   const Condition weather = ReadCondition(read, FLOOR_WEATHER);
-  switch (weather.id)
-  {
-  case LastingRain:
-  case Raining:
-    out.weather = Weather::Rain;
-    break;
-  case LastingSun:
-  case Sunny:
-    out.weather = Weather::Sun;
-    break;
-  case LastingSand:
-  case Sandy:
-    out.weather = Weather::Sand;
-    break;
-  case Hailing:
-    out.weather = Weather::Hail;
-    break;
-  default:
-    break;
-  }
+  out.weather = q.state.weather;
   if (weather.id >= Hailing)
     out.weather_turns = weather.left;
 

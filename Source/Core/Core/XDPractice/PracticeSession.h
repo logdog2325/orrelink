@@ -199,7 +199,6 @@ private:
     int disable_until = -1, disable_move = 0;
     bool tormented = false;
     bool seeded = false;
-    bool substitute = false;
     bool cannot_leave = false;
 
     // For single battles.
@@ -249,7 +248,6 @@ private:
   bool IsOwn(int position) const { return position / 2 == m_side; }
   void Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read);
   void Settle();
-  float SpeedOfLead(int position, int species) const;
   // For single battles: takes down what the Pokemon on a position shows.
   void Follow(int position, const ReadByte& read);
   Known& KnownOf(int side, int species);
@@ -288,9 +286,6 @@ private:
   std::array<std::vector<Known>, 2> m_known;  // by XD's sides
   std::array<Singles::Past, 16> m_past{};     // the bot's own choices, by turn
   LastMove m_last;
-  Weather m_weather = Weather::None;
-  int m_weather_until = -1;  // the turn it ends
-  float m_lead_speed = 0;    // of the lead that brought it
 
   Question m_question;
   // The plan for both of the bot's positions, and the turn it was made for.

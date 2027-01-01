@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -38,7 +40,7 @@ constexpr int VAPOREON = 134, SNORLAX = 143, HERACROSS = 214, HOUNDOOM = 229, BL
               SHEDINJA = 292, CASTFORM = 351, KYOGRE = 382, GROUDON = 383, RAYQUAZA = 384,
               JIRACHI = 385;
 // As the GBA games number them.
-constexpr int GBA_KYOGRE = 404, GBA_GROUDON = 405, GBA_SALAMENCE = 397;
+constexpr int GBA_KYOGRE = 404, GBA_GROUDON = 405;
 constexpr int SURF = 57, THUNDER = 87, RAIN_DANCE = 240, ICE_BEAM = 58, PROTECT = 182,
               TACKLE = 33, PSYCHIC = 94, SOFT_BOILED = 135, REVERSAL = 179, FAKE_OUT = 252,
               BRICK_BREAK = 280, WEATHER_BALL = 311, DOOM_DESIRE = 353;
@@ -181,7 +183,15 @@ TEST(PracticeBotRealgam, HasItsOwnNumbers)
 {
   EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_REALGAM), Format::Realgam);
   EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_REALGAM_CLASSIC), Format::Realgam);
-  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_ORRE_COLOSSEUM), Format::OrreColosseum);
+  // All the restricted ones are allowed there.
+  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_ORRE_UNLIMITED), Format::Realgam);
+  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_HOENN_UNLIMITED), Format::Realgam);
+  for (const int format : {FormatRules::FORMAT_FREE, FormatRules::FORMAT_ORRE_COLOSSEUM,
+                           FormatRules::FORMAT_HOENN_STADIUM, FormatRules::FORMAT_ORRE_LIMITED,
+                           FormatRules::FORMAT_HOENN_LIMITED})
+  {
+    EXPECT_EQ(PracticeBattle::BotFormat(format), Format::OrreColosseum);
+  }
   // Four of six, as in Orre Colosseum.
   EXPECT_FALSE(AllSixBattle(Format::Realgam));
 }
@@ -217,47 +227,31 @@ TEST(PracticeBotRealgam, KnowsTheRestrictedOnes)
   EXPECT_EQ(moves.size(), 4u);
 }
 
-// Drizzle does not end, whoever dances for rain in it.
-TEST(PracticeBotRealgam, RainDanceDoesNotShortenDrizzle)
+// The weather is the one XD shows, whoever brought it and however fast they are.
+TEST(PracticeBotRealgam, TakesTheWeatherFromXd)
 {
   const std::vector<TeamMon> team = KyogreTeam(200);
   FakeXd xd;
-  xd.Mon(0, GBA_SALAMENCE, {RAIN_DANCE, 89, 0, 0});
+  xd.Mon(0, GBA_GROUDON, {RAIN_DANCE, 89, 0, 0});
   xd.Mon(1, 285, {89, 0, 0, 0});
   xd.Mon(2, GBA_KYOGRE, team[0].moves);
   xd.Mon(3, 143, team[1].moves);
   Session session(team, {}, 1, Format::Realgam);
-  session.Field(xd.Reader());
-  EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, Weather::Rain);
-  // The attacker, its move, and one PP less.
-  xd.Put32(0x804AF524, FakeXd::POSITIONS[0]);
-  xd.Put16(FakeXd::POSITIONS[0] + 0x648 + 4, RAIN_DANCE);
-  xd.bytes[0x80500000 + 4 + 0x82] = 15;
-  session.Field(xd.Reader());
-  for (int turn = 2; turn < 12; ++turn)
+  // Lasting, then the ones that a move brings, and none.
+  const std::vector<std::pair<int, Weather>> shown{
+      {0x4F, Weather::Sun},  {0x50, Weather::Rain}, {0x51, Weather::Sand}, {0x54, Weather::Sun},
+      {0x55, Weather::Rain}, {0x56, Weather::Sand}, {0x53, Weather::Hail}, {0, Weather::None}};
+  int turn = 1;
+  for (const auto& [id, weather] : shown)
   {
-    xd.Put16(0x804A1740, turn);
+    SCOPED_TRACE(id);
+    xd.Put16(0x804A1740, turn++);
+    xd.Put16(0x804A1730, id);
     session.Field(xd.Reader());
-  }
-  EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, Weather::Rain);
-}
-
-// Of two that open the battle the slower one's weather stays, wherever they stand.
-TEST(PracticeBotRealgam, TheSlowerLeadsWeatherStays)
-{
-  for (const int speed : {100, 400})
-  {
-    SCOPED_TRACE(speed);
-    const std::vector<TeamMon> team = KyogreTeam(speed);
-    FakeXd xd;
-    xd.Mon(0, GBA_GROUDON, {89, 0, 0, 0});
-    xd.Mon(1, 285, {89, 0, 0, 0});
-    xd.Mon(2, GBA_KYOGRE, team[0].moves);
-    xd.Mon(3, 143, team[1].moves);
-    Session session(team, {}, 1, Format::Realgam);
-    session.Field(xd.Reader());
-    const Weather stays = speed == 100 ? Weather::Rain : Weather::Sun;
-    EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, stays);
+    const State state = StateWhenAsked(&session, team, xd);
+    EXPECT_EQ(state.weather, weather);
+    EXPECT_EQ(state.format, Format::Realgam);
+    EXPECT_TRUE(Knows(state.sides[1].mons[0], 14));  // Swords Dance, from its usual set
   }
 }
 
@@ -343,6 +337,157 @@ TEST(PracticeBotRealgam, ReversalIsAnAttack)
   EXPECT_LT(TakesFirst(Facing(heracross, SNORLAX, 17, Weather::None)), 5);
   heracross.hp = 1;
   EXPECT_GT(TakesFirst(Facing(heracross, SNORLAX, 17, Weather::None)), 10);
+}
+
+// The score of a turn in which both of its own use their first move, on the first foe.
+float ScoreOf(const State& state)
+{
+  std::vector<Line> lines;
+  ChooseMoves(state, 1, &lines);
+  for (const Line& line : lines)
+  {
+    if (std::ranges::all_of(line.actions, [](const Action& action) {
+          return action.kind == Action::Kind::Move && action.move == 0 && action.target == 0;
+        }))
+    {
+      return line.score;
+    }
+  }
+  ADD_FAILURE() << "not weighed";
+  return 0;
+}
+
+// The same position is played by other numbers than in Orre Colosseum.
+TEST(PracticeBotRealgam, PeoplePlayItDifferently)
+{
+  State state = Facing(Full(KYOGRE, DRIZZLE, {}), GROUDON, DROUGHT, Weather::Rain);
+  std::vector<Line> realgam, orre;
+  ChooseMoves(state, 1, &realgam);
+  state.format = Format::OrreColosseum;
+  ChooseMoves(state, 1, &orre);
+  ASSERT_FALSE(realgam.empty());
+  float most[2] = {};
+  for (const Line& line : realgam)
+    most[0] = std::max(most[0], line.people);
+  for (const Line& line : orre)
+    most[1] = std::max(most[1], line.people);
+  EXPECT_GT(std::abs(most[0] - most[1]), 0.001f);
+}
+
+// The items of one species, by the games' numbers, do something for it and nothing for others.
+TEST(PracticeBotRealgam, ItemsOfOneSpecies)
+{
+  struct Case
+  {
+    int item, species, gba_species, move, foe_move;
+  };
+  constexpr int THUNDERBOLT = 85;
+  const std::vector<Case> cases{{191, 381, 408, PSYCHIC, TACKLE},      // Soul Dew
+                                {191, 381, 408, PROTECT, ICE_BEAM},    // its other half
+                                {192, 366, 373, SURF, TACKLE},         // Deep Sea Tooth
+                                {193, 366, 373, SURF, THUNDERBOLT},    // Deep Sea Scale
+                                {202, 25, 25, THUNDERBOLT, TACKLE},    // Light Ball
+                                {223, 132, 132, TACKLE, TACKLE}};      // Metal Powder
+  for (const Case& c : cases)
+  {
+    SCOPED_TRACE(c.item);
+    const int move = c.move == PROTECT ? SOFT_BOILED : c.move;
+    for (const bool right : {true, false})
+    {
+      float scores[2] = {};
+      for (const bool holds : {false, true})
+      {
+        TeamMon from = OwnKyogre(200);
+        from.species = right ? c.gba_species : 143;
+        from.ability = 0;
+        from.item = holds ? c.item : 0;
+        from.moves = {move, 0, 0, 0};
+        Mon own = OwnMon(from);
+        ASSERT_EQ(own.species, right ? c.species : SNORLAX);
+        own.hp = own.max_hp;
+        State state = Facing(own, SNORLAX, 17, Weather::None);
+        for (size_t i = 0; i < 2; ++i)
+          state.sides[1].mons[i] = Only(SNORLAX, 17, {c.foe_move, 0, 0, 0});
+        scores[holds] = ScoreOf(state);
+      }
+      if (right)
+        EXPECT_GT(scores[1], scores[0]);
+      else
+        EXPECT_FLOAT_EQ(scores[1], scores[0]);
+    }
+  }
+}
+
+// It heals more in the sun and less in any other weather.
+TEST(PracticeBotRealgam, MorningSunGoesByTheWeather)
+{
+  constexpr int ESPEON = 196, MORNING_SUN = 234;
+  const auto score = [&](Weather weather, int move) {
+    Mon own = Only(ESPEON, 28, {move, 0, 0, 0});
+    own.hp = own.max_hp * 0.2f;
+    State state = Facing(own, SNORLAX, 17, weather);
+    for (size_t i = 0; i < 2; ++i)
+      state.sides[1].mons[i] = Only(SNORLAX, 17, {SOFT_BOILED, 0, 0, 0});
+    return ScoreOf(state);
+  };
+  EXPECT_GT(score(Weather::Sun, MORNING_SUN), score(Weather::None, MORNING_SUN) + 0.01f);
+  EXPECT_LT(score(Weather::Rain, MORNING_SUN), score(Weather::None, MORNING_SUN) - 0.01f);
+  EXPECT_NEAR(score(Weather::Rain, SOFT_BOILED), score(Weather::None, SOFT_BOILED), 0.01f);
+}
+
+// What an attack does now and then it does twice as often.
+TEST(PracticeBotRealgam, SereneGraceDoublesChances)
+{
+  constexpr int BODY_SLAM = 34;
+  float scores[2] = {};
+  for (const bool grace : {false, true})
+  {
+    Mon own = Only(JIRACHI, SERENE_GRACE, {BODY_SLAM, 0, 0, 0});
+    own.ability = grace ? SERENE_GRACE : 0;
+    scores[grace] = ScoreOf(Facing(own, KYOGRE, DRIZZLE, Weather::Rain));
+  }
+  EXPECT_GT(scores[1], scores[0]);
+}
+
+// Two come in at once, and the slower one's weather stays, whichever place it takes.
+TEST(PracticeBotRealgam, TheSlowerOnesWeatherStays)
+{
+  State state = Facing(Only(BLISSEY, 30, {SOFT_BOILED, 0, 0, 0}), SNORLAX, 17, Weather::None);
+  Side& own = state.sides[0];
+  own.mons[2] = Full(KYOGRE, DRIZZLE, {});
+  own.mons[3] = Full(GROUDON, DROUGHT, {});
+  own.mons[2].stats[4] = 100;
+  own.mons[3].stats[4] = 200;
+  own.mons[0].hp = own.mons[1].hp = 0;
+  own.active = {-1, -1};
+  std::vector<Line> lines;
+  ChooseSwitches(state, {true, true}, 1, &lines);
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_NEAR(lines[0].score, lines[1].score, 0.0001f);
+}
+
+// The team is chosen with what the other side's restricted ones usually have.
+TEST(PracticeBotRealgam, ChoosesItsTeamByItsOwnNumbers)
+{
+  const std::vector<TeamMon> team = KyogreTeam(250);
+  const std::vector<int> foes{GBA_GROUDON, 150, 249, 250, 143, 145};
+  int changed = 0;
+  for (std::uint32_t seed = 1; seed <= 20; ++seed)
+  {
+    State state;
+    state.format = Format::Realgam;
+    for (size_t i = 0; i < 6; ++i)
+    {
+      state.sides[0].mons[i] = OwnMon(team[i]);
+      state.sides[1].mons[i].species = DexNumber(foes[i]);
+      FillUnknown(&state.sides[1].mons[i], 100, Format::Realgam);
+    }
+    const std::array<int, 4> expected = ChooseTeam(state, seed);
+    const std::vector<int> order = Session(team, foes, 1, Format::Realgam).ChooseOrder(seed);
+    EXPECT_TRUE(std::equal(expected.begin(), expected.end(), order.begin()));
+    changed += order != Session(team, foes, 1).ChooseOrder(seed);
+  }
+  EXPECT_GT(changed, 0);
 }
 
 // A flinch that is certain stays certain. No Pokemon has both, so the Pokemon is made up.

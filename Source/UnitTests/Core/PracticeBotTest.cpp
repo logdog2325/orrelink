@@ -11,6 +11,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -23,6 +24,8 @@
 #include "Core/XDPractice/PracticeSession.h"
 #include "UICommon/XDNetplay/FormatRules.h"
 #include "UICommon/XDNetplay/Gen3Data.h"
+#include "UICommon/XDNetplay/Gen3Mon.h"
+#include "UICommon/XDNetplay/Gen3Save.h"
 #include "UICommon/XDNetplay/MonFactory.h"
 #include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/SampleTeams.h"
@@ -568,6 +571,69 @@ TEST(PracticeBot, DoublesOuNeedsNoPick)
   EXPECT_EQ(session.GetAnswered(), 2);
 }
 
+// The ability a foe mostly has, which is not always its first.
+TEST(PracticeBot, GuessesTheUsualAbility)
+{
+  constexpr int THICK_FAT = 47, NATURAL_CURE = 30, LIGHTNING_ROD = 31, ROCK_HEAD = 69;
+  for (const auto& [species, ability] :
+       std::map<int, int>{{143, THICK_FAT}, {121, NATURAL_CURE}, {105, LIGHTNING_ROD},
+                          {142, ROCK_HEAD}})
+  {
+    for (const Format format : {Format::OrreColosseum, Format::DoublesOu, Format::Realgam})
+    {
+      Mon mon;
+      mon.species = species;
+      FillUnknown(&mon, 100, format);
+      EXPECT_EQ(mon.ability, ability) << species;
+    }
+  }
+  // What is known stays.
+  Mon snorlax;
+  snorlax.species = 143;
+  snorlax.ability = 17;
+  FillUnknown(&snorlax, 100);
+  EXPECT_EQ(snorlax.ability, 17);
+}
+
+// Without the bit XD refuses a team with one of them.
+TEST(PracticeBot, MewAndDeoxysObey)
+{
+  std::string json;
+  ASSERT_TRUE(File::ReadFileToString(XDNETPLAY_SYS_DIR "gen3data.json", json));
+  const auto data = Gen3Data::FromJson(json);
+  ASSERT_TRUE(data.has_value());
+  const std::vector<std::pair<std::string, u32>> all{{"Mew", 1u << 31}, {"Deoxys", 1u << 31},
+                                                     {"Mewtwo", 0},     {"Celebi", 0},
+                                                     {"Jirachi", 0},    {"Kyogre", 0}};
+  std::vector<Gen3Mon> party;
+  for (const auto& [name, ribbons] : all)
+  {
+    SCOPED_TRACE(name);
+    ShowdownSet set;
+    set.species = name;
+    set.level = 50;
+    set.moves = {"Psychic"};
+    const auto mon = MonFactory::Build(set, *data, "CHOBOT", 1);
+    ASSERT_TRUE(mon.has_value());
+    EXPECT_EQ(mon->ribbons, ribbons);
+    party.push_back(*mon);
+  }
+  EXPECT_EQ(MonFactory::RaisePartyToLevel100(party, *data), 6);
+
+  std::string bytes;
+  ASSERT_TRUE(File::ReadFileToString(XDNETPLAY_SYS_DIR "EMERALD-3.sav", bytes));
+  auto save = EmeraldSave::Create(std::vector<u8>(bytes.begin(), bytes.end()));
+  ASSERT_TRUE(save.has_value());
+  ASSERT_TRUE(save->WriteParty(party));
+  const auto again = EmeraldSave::Create(save->ToBytes());
+  ASSERT_TRUE(again.has_value());
+  const auto read = again->ReadParty();
+  ASSERT_TRUE(read.has_value());
+  ASSERT_EQ(read->size(), all.size());
+  for (size_t i = 0; i < all.size(); ++i)
+    EXPECT_EQ((*read)[i].ribbons, all[i].second) << all[i].first;
+}
+
 TEST(PracticeBot, BringsFourDifferentOnes)
 {
   const std::vector<TeamMon> team = Team();
@@ -1103,6 +1169,63 @@ TEST(PracticeBot, TakesEveryWordOfAQuestion)
   }
 }
 
+// A Substitute stands for as long as XD has it: a hit may leave it up, and a move that hits all
+// may break it with somebody else for its main target.
+TEST(PracticeBot, FollowsSubstitutesInDoubles)
+{
+  constexpr int SELF_DESTRUCT = 120;
+  const std::vector<TeamMon> team = Team();
+  const std::array<int, 4> brought{4, 1, 2, 3}, hp{520, 320, 400, 260};
+  FakeXd xd = Battle(team, brought);
+  xd.Mon(1, SWAMPERT, 400, {164, 58, 182, 57});
+  Session session(team, {SALAMENCE, SWAMPERT}, 5);
+  // The records of GBA 1's second position and GBA 2's.
+  constexpr std::uint32_t FOES = 0x804A3BB8 + 0x308 + (0x14 - 9) * 16;
+  constexpr std::uint32_t OWN = 0x804AAAA8 + 0x308 + (0x14 - 9) * 16;
+  const auto expect = [&](bool foe, bool own) {
+    for (int slot = 0; slot < 2; ++slot)
+    {
+      ASSERT_TRUE(Send(&session, Question(team, brought, hp, slot, false), xd.Reader()));
+      const State& state = session.GetState();
+      EXPECT_FALSE(state.sides[1].mons[0].substitute);
+      EXPECT_EQ(state.sides[1].mons[1].substitute, foe);
+      EXPECT_FALSE(state.sides[0].mons[0].substitute);
+      EXPECT_EQ(state.sides[0].mons[1].substitute, own);
+    }
+  };
+  // Position, move and target; one PP less tells that it was used.
+  const auto use = [&](int position, std::uint32_t slot, int move, std::uint32_t target) {
+    constexpr std::array<std::uint32_t, 4> POSITIONS{0x804A3324, 0x804A3BB8, 0x804AA214,
+                                                     0x804AAAA8};
+    xd.Put32(0x804AF524, POSITIONS[position]);
+    xd.Put32(0x804AF528, target);
+    xd.Put16(POSITIONS[position] + 0x648 + 4, move);
+    --xd.bytes[0x80500000 + std::uint32_t(position) * 0x1000 + 4 + 0x82 + slot * 4];
+    session.Field(xd.Reader());
+  };
+  const auto turn = [&](int number) {
+    xd.Put16(0x804A1740, number);
+    session.Field(xd.Reader());
+  };
+  session.Field(xd.Reader());
+  expect(false, false);
+  use(1, 0, 164, 0x804A3BB8);
+  xd.Put16(FOES, 0x14);
+  xd.Put16(OWN, 0x14);
+  turn(2);
+  expect(true, true);
+  // Hit, but still there.
+  use(3, 0, 85, 0x804A3BB8);
+  turn(3);
+  expect(true, true);
+  // Aimed at the one in front.
+  use(2, 2, SELF_DESTRUCT, 0x804A3324);
+  xd.Put16(FOES, 0);
+  xd.Put16(OWN, 0);
+  turn(4);
+  expect(false, false);
+}
+
 // The first position's Pokemon left for the bench, then the second one's fell: the one that left
 // stands where its replacement was and may come back in. Only XD's word that somebody is on the way
 // in rules a place out.
@@ -1358,7 +1481,7 @@ TEST(PracticeBot, SinglesFollowsConditions)
   battle.OnSide(1, 0x48, 5, 1);
   battle.OnSide(2, 0x49, 5, 4);
   battle.OnSide(2, 0x4B, 5, 2);
-  battle.Condition(SingleBattle::FLOOR, 0x54, 5, 2);
+  battle.Condition(SingleBattle::FLOOR, 0x55, 5, 2);
   battle.OnPlace(FOE, 0x14, 255, 0, 82);
   battle.OnPlace(OWN, 0x14, 255, 0, 36);
   battle.OnPlace(FOE, 0x09, 4, 1);
@@ -1976,6 +2099,142 @@ TEST(PracticeBot, TapsThroughAReplacement)
     EXPECT_TRUE(sent);
     if (!loses)
       EXPECT_LT(now, 8000u);
+  }
+}
+
+// The bot's own Self-Destruct: XD asks for one position after the other, and the list keeps the
+// order of the battle, with the fainted ones in it. In a team of four the last two half-bytes of
+// the places stand for nobody.
+TEST(PracticeBot, ReplacesAfterItsOwnExplosion)
+{
+  struct Case
+  {
+    std::array<int, 4> hp;
+    int slot;
+    int coming_in;  // for the other position, or 0
+    std::vector<Key> keys;
+  };
+  constexpr Key A = Key::A, DOWN = Key::Down;
+  const std::vector<Case> cases{
+      {{0, 320, 400, 260}, 0, 0, {DOWN, DOWN, A, A}},
+      {{360, 0, 400, 260}, 1, 0, {DOWN, DOWN, A, A}},
+      {{0, 0, 400, 260}, 0, 0, {DOWN, DOWN, A, A}},
+      {{0, 0, 400, 260}, 1, 3, {DOWN, DOWN, A, A}},
+      {{0, 0, 400, 260}, 1, 2, {DOWN, DOWN, DOWN, A, A}},
+      {{0, 320, 400, 0}, 0, 0, {DOWN, DOWN, A, A}},
+      {{0, 320, 0, 260}, 0, 0, {DOWN, DOWN, DOWN, A, A}},
+      {{360, 0, 0, 260}, 1, 0, {DOWN, DOWN, DOWN, A, A}},
+      {{0, 0, 0, 260}, 0, 0, {DOWN, DOWN, DOWN, A, A}},
+  };
+  const std::vector<TeamMon> team = Team();
+  const std::array<int, 4> brought{0, 1, 2, 3};
+  for (size_t i = 0; i < cases.size(); ++i)
+  {
+    for (const bool foes_fell : {false, true})
+    {
+      SCOPED_TRACE(testing::Message() << "case " << i << ", foes fell " << foes_fell);
+      const Case& now_asked = cases[i];
+      FakeXd xd = Battle(team, brought);
+      for (int k = 0; k < 2; ++k)
+      {
+        xd.Mon(2 + k, team[k].species, now_asked.hp[k], team[k].moves);
+        if (foes_fell)
+          xd.Put16(0x80500000 + std::uint32_t(k) * 0x1000 + 8, 0);
+      }
+      Session session(team, {SALAMENCE, SWAMPERT}, 11);
+      session.Field(xd.Reader());
+      std::vector<Word4> question = Question(team, brought, now_asked.hp, now_asked.slot, true);
+      for (int k = 0; k < 4; ++k)
+      {
+        int place = k < 2 ? 2 : 0;
+        if (now_asked.hp[k] == 0)
+          place = 1;
+        else if (now_asked.coming_in != 0 && k == now_asked.coming_in)
+          place = 3;
+        question[2][k / 2] |= std::uint8_t(place << (k % 2 * 4));
+      }
+      question[2][3] = 4;
+      ASSERT_TRUE(Send(&session, question, xd.Reader()));
+      session.Think();
+
+      std::vector<Key> keys;
+      Key last = Key::None;
+      std::uint64_t now = 0;
+      for (; now < 6000 && keys.size() < now_asked.keys.size(); now += 50)
+      {
+        const Key key = session.Tap(now);
+        if (key != Key::None && key != last)
+        {
+          // The list takes this long to appear.
+          EXPECT_GE(now, 2000u);
+          keys.push_back(key);
+        }
+        last = key;
+      }
+      EXPECT_EQ(keys, now_asked.keys);
+      EXPECT_LT(now, 5500u);
+
+      const int shown = int(std::ranges::count(now_asked.keys, DOWN));
+      Word4 word{std::uint8_t(shown), 0, 2, 0};
+      // With one left the plan may have it on the other position; the GBA's own pick is right then.
+      session.Answer(word.data());
+      EXPECT_GE(word[0], 2);
+      ASSERT_LT(word[0], 4);
+      EXPECT_GT(now_asked.hp[word[0]], 0);
+      EXPECT_NE(int(word[0]), now_asked.coming_in);
+      EXPECT_EQ(word[2], 2);
+      EXPECT_FALSE(session.IsAsked());
+    }
+  }
+}
+
+// Both of its positions are empty at once: the second question follows the first answer, and its
+// presses start afresh.
+TEST(PracticeBot, ReplacesBothAfterAnExplosion)
+{
+  const std::vector<TeamMon> team = Team();
+  const std::array<int, 4> brought{0, 1, 2, 3}, hp{0, 0, 400, 260};
+  FakeXd xd = Battle(team, brought);
+  for (int i = 0; i < 2; ++i)
+    xd.Mon(2 + i, team[i].species, 0, team[i].moves);
+  for (std::uint32_t seed = 0; seed < 20; ++seed)
+  {
+    SCOPED_TRACE(seed);
+    Session session(team, {SALAMENCE, SWAMPERT}, seed);
+    session.Field(xd.Reader());
+    std::uint64_t now = 100000;
+    std::array<int, 2> came{};
+    for (int slot = 0; slot < 2; ++slot)
+    {
+      std::vector<Word4> question = Question(team, brought, hp, slot, true);
+      question[2] = {0x11, 0, 0, 4};
+      if (slot == 1)
+        question[2][1] = std::uint8_t(3 << (came[0] % 2 * 4));
+      ASSERT_TRUE(Send(&session, question, xd.Reader()));
+      session.Think();
+      const std::uint64_t asked_at = now;
+      size_t cursor = 0;
+      int confirms = 0;
+      Key last = Key::None;
+      for (; confirms < 2 && now < asked_at + 20000; now += 50)
+      {
+        const Key key = session.Tap(now);
+        if (key != last)
+        {
+          cursor += key == Key::Down;
+          confirms += key == Key::A;
+        }
+        last = key;
+      }
+      EXPECT_LT(now - asked_at, 6000u);
+      // A refused one would only bring up a message.
+      EXPECT_EQ(cursor, slot == 1 && came[0] == 2 ? 3u : 2u);
+      Word4 word{std::uint8_t(cursor), 0, 2, 0};
+      EXPECT_TRUE(session.Answer(word.data()));
+      came[slot] = word[0];
+      EXPECT_TRUE(word[0] == 2 || word[0] == 3);
+    }
+    EXPECT_NE(came[0], came[1]);
   }
 }
 
