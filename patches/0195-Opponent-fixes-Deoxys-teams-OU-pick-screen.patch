@@ -1,0 +1,1133 @@
+From 52b68ec628fbd7565c346a3d18d919e0772a7125 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:34:02 -0800
+Subject: [PATCH] Opponent fixes, teams with Deoxys or Mew, OU pick screen
+
+- Teams with Deoxys or Mew made in OrreLink start: both carry the
+  obedience bit. Without it XD waited at the GBA screen for good.
+- OU: the code that keeps both teams off the pick screen no longer upsets
+  the stack, which could stop XD there.
+- CHOBOT reads weather and Substitutes from XD in every format and knows
+  the usual ability of eight more Pokemon.
+- It plays Orre Unlimited and Hoenn Unlimited by its Realgam numbers.
+- Two texts on desktop are no longer cut off.
+---
+ Data/Sys/GameSettings/GXXE01.ini              |  11 +-
+ .../features/xdnetplay/gen3/MonFactory.kt     |  10 +-
+ Source/Core/Core/XDPractice/PracticeBot.cpp   |   9 +-
+ .../Core/Core/XDPractice/PracticeSession.cpp  | 110 ++------
+ Source/Core/Core/XDPractice/PracticeSession.h |   5 -
+ .../Core/Core/XDPractice/PracticeSingles.cpp  |   9 +-
+ .../DolphinQt/XDNetplay/XDLauncherDialog.cpp  |   9 +-
+ .../Core/DolphinQt/XDNetplay/XDStyleCombo.cpp |  39 +++
+ Source/Core/UICommon/XDNetplay/MonFactory.cpp |   7 +
+ Source/Core/UICommon/XDNetplay/MonFactory.h   |   2 +-
+ .../UICommon/XDNetplay/PracticeBattle.cpp     |   3 +
+ .../UnitTests/Core/PracticeBotRealgamTest.cpp | 213 +++++++++++---
+ Source/UnitTests/Core/PracticeBotTest.cpp     | 261 +++++++++++++++++-
+ 13 files changed, 544 insertions(+), 144 deletions(-)
+
+diff --git a/Data/Sys/GameSettings/GXXE01.ini b/Data/Sys/GameSettings/GXXE01.ini
+index 0cf4d9f184..b93b05c84d 100644
+--- a/Data/Sys/GameSettings/GXXE01.ini
++++ b/Data/Sys/GameSettings/GXXE01.ini
+@@ -13,13 +13,15 @@ $Allow Memory Card saving with Savestates
+ $Allow Memory Card saving with Savestates
+ 
+ # Match the 2-year-stable papajefe XDNetplay Windows bundle: the $XD OU Fixes
+-# AR code is ENABLED by default (its four NOPs patch XD's battle-setup code and
++# AR code is ENABLED by default (its first lines patch XD's battle-setup code and
+ # the conditional at 0x80BC0E04 keys the battle mode off 0x80475580). This is
+ # required for the OU GBA-vs-GBA format to behave correctly, and the config the
+ # original ships EXPECTS it. Only this code is enabled (not the cosmetic 60 FPS
+ # / widescreen), because 60 FPS changes game timing and would break netplay
+ # determinism. Cheats must also be globally on (Core/EnableCheats=True, set by
+ # the launcher) and SyncCodes=True so the guest receives the same enabled set.
++# The lines at 80072348 and 8007236C keep both teams off the OU pick screen (mr r3,r4; li r4,0;
++# b winSpriteSetDisp). The single NOP that did it before upset the stack and could crash XD there.
+ [ActionReplay_Enabled]
+ $XD OU Fixes
+ 
+@@ -33,7 +35,12 @@ $XD OU Fixes
+ 04016628 60000000
+ 0401666C 60000000
+ 040166B0 60000000
+-0407236C 60000000
++0407236C 7C832378
++04072370 38800000
++04072374 4809C330
++04072348 7C832378
++0407234C 38800000
++04072350 4809C354
+ 0A475580 00000300
+ 04BC0E04 00000000
+ 12475580 00000300
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/gen3/MonFactory.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/gen3/MonFactory.kt
+index 7bccede5d8..cd89a07b56 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/gen3/MonFactory.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/gen3/MonFactory.kt
+@@ -12,7 +12,7 @@ package org.dolphinemu.dolphinemu.features.xdnetplay.gen3
+  *    ball 4 (Poke Ball), OT gender male, met location 0
+  *  - three PP Ups on every non-empty move slot and current PP at the true
+  *    maximum for that move ([Gen3MovePp]); an empty slot carries neither
+- *  - contest stats, ribbons, status, pokerus all 0
++ *  - contest stats, ribbons (but for Mew and Deoxys), status, pokerus all 0
+  *
+  * The PID is chosen deterministically to satisfy, in priority order:
+  * nature (unsigned PID % 25), ability slot (PID & 1), gender (PID low byte
+@@ -22,6 +22,9 @@ package org.dolphinemu.dolphinemu.features.xdnetplay.gen3
+  * never infinite.
+  */
+ object MonFactory {
++    private const val SPECIES_MEW = 151
++    private const val SPECIES_DEOXYS = 410   // the game's own number, not the National Dex one
++    private const val OBEDIENCE_BIT = 1 shl 31
+     private const val LANGUAGE_ENGLISH = 0x0202
+     private const val PP_UPS = 3             // competitive sets assume all three
+     private const val GAME_EMERALD = 3
+@@ -134,6 +137,11 @@ object MonFactory {
+             mon.pp[i] = Gen3MovePp.maxPp(moveIds[i], PP_UPS)
+         }
+         mon.evs = evs
++        // Mew and Deoxys carry the obedience bit, as the ones from events do. Without it XD refuses
++        // the team after the link upload and waits at the GBA screen for good.
++        if (mon.species == SPECIES_MEW || mon.species == SPECIES_DEOXYS) {
++            mon.ribbons = mon.ribbons or OBEDIENCE_BIT
++        }
+         mon.metLocation = 0
+         mon.origins = (level and 0x7F) or
+             ((GAME_EMERALD and 0xF) shl 7) or
+diff --git a/Source/Core/Core/XDPractice/PracticeBot.cpp b/Source/Core/Core/XDPractice/PracticeBot.cpp
+index b7e0e05b78..dbed6b2649 100644
+--- a/Source/Core/Core/XDPractice/PracticeBot.cpp
++++ b/Source/Core/Core/XDPractice/PracticeBot.cpp
+@@ -2102,8 +2102,15 @@ void FillUnknown(Mon* mon, int level, Format format)
+                                  [&](const Usual& x) { return x.species == mon->species; });
+     realgam = it == std::end(Realgam::USUAL) ? nullptr : &*it;
+   }
++  // Who mostly has its second ability in the sample teams and in the teams people showed: Dugtrio,
++  // Electrode, Marowak, Starmie, Snorlax, Togetic, Politoed, Houndoom.
++  constexpr int SECOND[] = {51, 101, 105, 121, 143, 176, 186, 229};
++  const bool second = std::find(std::begin(SECOND), std::end(SECOND), mon->species) !=
++                      std::end(SECOND);
++  if (!mon->ability && realgam)
++    mon->ability = realgam->ability;
+   if (!mon->ability)
+-    mon->ability = realgam && realgam->ability ? realgam->ability : species.ability;
++    mon->ability = second ? species.ability2 : species.ability;
+ 
+   const auto add = [&](int id, int type) {
+     for (const MoveSlot& slot : mon->moves)
+diff --git a/Source/Core/Core/XDPractice/PracticeSession.cpp b/Source/Core/Core/XDPractice/PracticeSession.cpp
+index 6e2c1f0624..ab2008234f 100644
+--- a/Source/Core/Core/XDPractice/PracticeSession.cpp
++++ b/Source/Core/Core/XDPractice/PracticeSession.cpp
+@@ -66,19 +66,18 @@ enum ConditionId
+   HasLightScreen = 0x49,
+   HasSpikes = 0x4A,
+   HasSafeguard = 0x4B,
+-  LastingRain = 0x4F,
+-  LastingSun = 0x50,
++  LastingSun = 0x4F,
++  LastingRain = 0x50,
+   LastingSand = 0x51,
+   Hailing = 0x53,
+-  Raining = 0x54,
+-  Sunny = 0x55,
++  Sunny = 0x54,
++  Raining = 0x55,
+   Sandy = 0x56,
+ };
+ 
+ // The question XD sends over the link, in words: a header, the side's Pokemon in battle, and what
+ // stands on each position.
+ constexpr size_t HEADER_WORDS = 9, MON_WORDS = 85, POSITION_WORDS = 6;
+-constexpr int FOREVER = 1 << 20;
+ constexpr std::uint8_t FIGHT = 1, SWITCH = 2, GIVE_UP = 3;
+ constexpr std::uint8_t NO_TARGET = 0xF7, STRUGGLE_TARGET = 0xFF;
+ // Now and then the GBA's word for a move has this for a target, left over from the buttons it
+@@ -91,18 +90,13 @@ enum MoveId
+   LightScreen = 113,
+   Reflect = 115,
+   Disable = 50,
+-  Substitute = 164,
+   Protect = 182,
+   Detect = 197,
+   Endure = 203,
+   PerishSong = 195,
+-  Sandstorm = 201,
+   HealBell = 215,
+   Safeguard = 219,
+   Encore = 227,
+-  RainDance = 240,
+-  SunnyDay = 241,
+-  Hail = 258,
+   Torment = 259,
+   Taunt = 269,
+   Ingrain = 275,
+@@ -242,17 +236,21 @@ MoveSlot SlotFor(int move, const TeamMon& mon)
+   return {move, move == HIDDEN_POWER ? HiddenPowerType(mon.ivs) : 0, move != 0};
+ }
+ 
+-// Weather that comes with a Pokemon (National Dex).
+-Weather WeatherOf(int dex)
++Weather WeatherOf(const Condition& weather)
+ {
+-  switch (dex)
++  switch (weather.id)
+   {
+-  case 248:
+-    return Weather::Sand;
+-  case 382:
++  case LastingRain:
++  case Raining:
+     return Weather::Rain;
+-  case 383:
++  case LastingSun:
++  case Sunny:
+     return Weather::Sun;
++  case LastingSand:
++  case Sandy:
++    return Weather::Sand;
++  case Hailing:
++    return Weather::Hail;
+   default:
+     return Weather::None;
+   }
+@@ -557,7 +555,6 @@ Key Session::Tap(std::uint64_t milliseconds)
+ void Session::Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read)
+ {
+   Position& place = m_positions[position];
+-  const bool leads = place.species == 0;
+   // Left standing and neither sent away nor passing its place on: by choice.
+   const bool forced = place.passing ||
+                       (m_last.actor >= 0 &&
+@@ -608,31 +605,6 @@ void Session::Enter(int position, std::uint32_t pokemon, int species, const Read
+   {
+     known.ability = NATURAL_CURE;
+   }
+-
+-  if (const Weather weather = WeatherOf(DexNumber(species)); weather != Weather::None)
+-  {
+-    // Of the Pokemon that open the battle the slowest brings its weather last.
+-    const float speed = leads ? SpeedOfLead(position, species) : 0;
+-    if (leads && m_lead_speed > 0 && speed >= m_lead_speed)
+-      return;
+-    m_lead_speed = speed;
+-    m_weather = weather;
+-    m_weather_until = FOREVER;
+-  }
+-}
+-
+-// The bot's own is known, the other side's is the usual one.
+-float Session::SpeedOfLead(int position, int species) const
+-{
+-  if (IsOwn(position))
+-  {
+-    const auto it = std::ranges::find(m_team, species, &TeamMon::species);
+-    return it == m_team.end() ? 1.0f : float(std::max(1, it->stats[4]));
+-  }
+-  Mon mon;
+-  mon.species = DexNumber(species);
+-  FillUnknown(&mon, 100, m_format);
+-  return float(mon.stats[4]);
+ }
+ 
+ // What the last move did, once it is over.
+@@ -648,22 +620,6 @@ void Session::Settle()
+   constexpr int RECHARGING[] = {63, 307, 308, 338};
+   switch (last.move)
+   {
+-  case RainDance:
+-  case SunnyDay:
+-  case Sandstorm:
+-  case Hail:
+-  {
+-    const Weather called = last.move == RainDance ? Weather::Rain :
+-                           last.move == SunnyDay  ? Weather::Sun :
+-                           last.move == Sandstorm ? Weather::Sand :
+-                                                    Weather::Hail;
+-    // It fails in the same weather, which then ends when it would have, or never.
+-    if (called == m_weather && last.turn < m_weather_until)
+-      return;
+-    m_weather = called;
+-    m_weather_until = until;
+-    return;
+-  }
+   case Reflect:
+     side.reflect_until = std::max(side.reflect_until, until);
+     return;
+@@ -678,9 +634,6 @@ void Session::Settle()
+   case Endure:
+     actor.protect_turn = last.turn;
+     return;
+-  case Substitute:
+-    actor.substitute = true;
+-    return;
+   case Ingrain:
+     actor.cannot_leave = true;
+     return;
+@@ -725,8 +678,6 @@ void Session::Settle()
+   constexpr int CONFUSING[] = {48, 109, 186, 207, 223, 260, 298};
+   constexpr int HOLDING[] = {20, 35, 83, 128, 250, 328};
+   constexpr int BLOCKING[] = {169, 212, 335};
+-  if (IsAttack(last.move))
+-    target.substitute = false;
+   if (OneOf(last.move, CONFUSING))
+     target.confused_until = last.turn + 3;
+   if (OneOf(last.move, HOLDING))
+@@ -777,9 +728,6 @@ void Session::Field(const ReadByte& read)
+     m_known = {};
+     m_past = {};
+     m_last = {};
+-    m_weather = Weather::None;
+-    m_weather_until = -1;
+-    m_lead_speed = 0;
+     m_plan.reset();
+     m_plan_turn = -1;
+     m_thought.reset();
+@@ -1184,7 +1132,7 @@ bool Session::Ask(const ReadByte& read)
+   const size_t foes = AllSixBattle(m_format) && !m_foes.empty() ? m_foes.size() : party;
+   foe.unseen = std::max(0, int(std::min<size_t>(foes, 6)) - int(m_seen.size()));
+ 
+-  q.state.weather = m_turn < m_weather_until ? m_weather : Weather::None;
++  q.state.weather = WeatherOf(ReadCondition(read, FLOOR_WEATHER));
+   for (int side = 0; side < 2; ++side)
+   {
+     const SideEffects& effects = m_sides[side == 0 ? m_side : 1 - m_side];
+@@ -1225,7 +1173,10 @@ bool Session::Ask(const ReadByte& read)
+     mon.recharging = place.recharge_turn >= 0 && place.recharge_turn == m_turn - 1;
+     mon.confused = m_turn <= place.confused_until;
+     mon.seeded = place.seeded;
+-    mon.substitute = place.substitute;
++    mon.substitute = ReadCondition(read, POSITIONS[i] + POSITION_CONDITIONS +
++                                             std::uint32_t(HasSubstitute - Confused) *
++                                                 CONDITION_SIZE)
++                         .on;
+     mon.perish = place.perish_turn >= 0 ? std::max(1, place.perish_turn + 4 - m_turn) : 0;
+     mon.trapped = place.cannot_leave || m_turn <= place.held_until;
+ 
+@@ -1310,26 +1261,7 @@ void Session::AskSingles(const ReadByte& read)
+   out.past = m_past;
+ 
+   const Condition weather = ReadCondition(read, FLOOR_WEATHER);
+-  switch (weather.id)
+-  {
+-  case LastingRain:
+-  case Raining:
+-    out.weather = Weather::Rain;
+-    break;
+-  case LastingSun:
+-  case Sunny:
+-    out.weather = Weather::Sun;
+-    break;
+-  case LastingSand:
+-  case Sandy:
+-    out.weather = Weather::Sand;
+-    break;
+-  case Hailing:
+-    out.weather = Weather::Hail;
+-    break;
+-  default:
+-    break;
+-  }
++  out.weather = q.state.weather;
+   if (weather.id >= Hailing)
+     out.weather_turns = weather.left;
+ 
+diff --git a/Source/Core/Core/XDPractice/PracticeSession.h b/Source/Core/Core/XDPractice/PracticeSession.h
+index 278b47dfb7..7592697940 100644
+--- a/Source/Core/Core/XDPractice/PracticeSession.h
++++ b/Source/Core/Core/XDPractice/PracticeSession.h
+@@ -199,7 +199,6 @@ private:
+     int disable_until = -1, disable_move = 0;
+     bool tormented = false;
+     bool seeded = false;
+-    bool substitute = false;
+     bool cannot_leave = false;
+ 
+     // For single battles.
+@@ -249,7 +248,6 @@ private:
+   bool IsOwn(int position) const { return position / 2 == m_side; }
+   void Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read);
+   void Settle();
+-  float SpeedOfLead(int position, int species) const;
+   // For single battles: takes down what the Pokemon on a position shows.
+   void Follow(int position, const ReadByte& read);
+   Known& KnownOf(int side, int species);
+@@ -288,9 +286,6 @@ private:
+   std::array<std::vector<Known>, 2> m_known;  // by XD's sides
+   std::array<Singles::Past, 16> m_past{};     // the bot's own choices, by turn
+   LastMove m_last;
+-  Weather m_weather = Weather::None;
+-  int m_weather_until = -1;  // the turn it ends
+-  float m_lead_speed = 0;    // of the lead that brought it
+ 
+   Question m_question;
+   // The plan for both of the bot's positions, and the turn it was made for.
+diff --git a/Source/Core/Core/XDPractice/PracticeSingles.cpp b/Source/Core/Core/XDPractice/PracticeSingles.cpp
+index 5335456876..87cc6cbab3 100644
+--- a/Source/Core/Core/XDPractice/PracticeSingles.cpp
++++ b/Source/Core/Core/XDPractice/PracticeSingles.cpp
+@@ -1427,9 +1427,10 @@ private:
+       if (!other.future)
+       {
+         other.future = 3;
+-        other.future_damage = std::int16_t(
+-            m_random.Chance(slot.accuracy) ?
+-                Damage(f, w, side, own.active, k, other.active) * 0.925f : 0.0f);
++        const float damage = m_random.Chance(slot.accuracy) ?
++                                 Damage(f, w, side, own.active, k, other.active) * 0.925f :
++                                 0.0f;
++        other.future_damage = std::int16_t(std::min(damage, 30000.0f));
+       }
+       return;
+     }
+@@ -2590,7 +2591,7 @@ void Prepare(const State& state, Fixed* fixed, World* world)
+         if (fixed->cards[1 - s][i].slots[k].fx == Fx::Future)
+         {
+           half.future_damage = std::int16_t(
+-              Damage(*fixed, *world, 1 - s, i, k, half.active) * 0.8f);
++              std::min(Damage(*fixed, *world, 1 - s, i, k, half.active) * 0.8f, 30000.0f));
+         }
+       }
+     }
+diff --git a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
+index 3ca80765ac..2e67d3226a 100644
+--- a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
++++ b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
+@@ -282,7 +282,8 @@ QComboBox* MakeStyleCombo(XDNetplay::StyleCombo::Table table, int id)
+ {
+   auto* combo = new QComboBox;
+   combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+-  combo->setMinimumContentsLength(16);
++  // Nearly all trainers fit with their "(no portrait)".
++  combo->setMinimumContentsLength(table == XDNetplay::StyleCombo::Table::Model ? 23 : 16);
+   XDNetplay::StyleCombo::Populate(combo, table);
+   XDNetplay::StyleCombo::SelectId(combo, id);
+   return combo;
+@@ -1895,7 +1896,6 @@ void XDLauncherDialog::OnWatchBattle()
+     player.model = MakeStyleCombo(StyleCombo::Table::Model, Config::Get(*player.model_setting));
+     player.model->setAccessibleName(tr("Trainer of %1").arg(name));
+     QLabel* const face = StyleCombo::MakeFacePreview(132);
+-    face->setWordWrap(true);  // for the note that a trainer has no picture
+     StyleCombo::ShowFaces(player.model, face, disc_path);
+     const std::string stored_team = Config::Get(*player.team_setting);
+     player.team = MakeTeamCombo(stored_team);
+@@ -1979,11 +1979,8 @@ void XDLauncherDialog::OnChangePracticeOpponent()
+   name_edit->setToolTip(
+       tr("Up to 7 characters. Characters that the GBA games cannot show are dropped."));
+ 
+-  auto* model_combo = new QComboBox;
+-  model_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+-  model_combo->setMinimumContentsLength(16);
++  auto* model_combo = MakeStyleCombo(StyleCombo::Table::Model, 0);
+   model_combo->setToolTip(tr("The trainer the bot appears as in battle."));
+-  StyleCombo::Populate(model_combo, StyleCombo::Table::Model);
+   QLabel* const face = StyleCombo::MakeFacePreview(132);
+ 
+   const std::string stored_team = Config::Get(Config::MAIN_XD_PRACTICE_TEAM);
+diff --git a/Source/Core/DolphinQt/XDNetplay/XDStyleCombo.cpp b/Source/Core/DolphinQt/XDNetplay/XDStyleCombo.cpp
+index 4ee0a8c41d..fccaece9f0 100644
+--- a/Source/Core/DolphinQt/XDNetplay/XDStyleCombo.cpp
++++ b/Source/Core/DolphinQt/XDNetplay/XDStyleCombo.cpp
+@@ -7,11 +7,14 @@
+ #include <optional>
+ #include <span>
+ 
++#include <QAbstractItemView>
+ #include <QComboBox>
+ #include <QCoreApplication>
++#include <QEvent>
+ #include <QIcon>
+ #include <QLabel>
+ #include <QPixmap>
++#include <QScrollBar>
+ #include <QSignalBlocker>
+ #include <QStyledItemDelegate>
+ 
+@@ -107,6 +110,36 @@ protected:
+   }
+ };
+ 
++// Makes a combo's list as wide as its longest entry; the closed box may be narrower.
++void WidenList(QComboBox* combo)
++{
++  QAbstractItemView* const view = combo->view();
++  view->ensurePolished();
++  view->setMinimumWidth(view->sizeHintForColumn(0) + view->verticalScrollBar()->sizeHint().width() +
++                        OrreStyle::Px(12));
++}
++
++// The font that counts is known once the combo shows.
++class ListWidener final : public QObject
++{
++public:
++  explicit ListWidener(QComboBox* combo) : QObject(combo), m_combo(combo)
++  {
++    combo->installEventFilter(this);
++  }
++
++protected:
++  bool eventFilter(QObject* object, QEvent* event) override
++  {
++    if (object == m_combo && event->type() == QEvent::Show)
++      WidenList(m_combo);
++    return QObject::eventFilter(object, event);
++  }
++
++private:
++  QComboBox* m_combo;
++};
++
+ const std::map<int, QPixmap>& Faces(const std::string& disc_path)
+ {
+   static std::string s_path;
+@@ -159,6 +192,7 @@ QLabel* MakeFacePreview(int width)
+   auto* const label = new QLabel;
+   label->setFixedSize(OrreStyle::Px(width), OrreStyle::Px(width * 3 / 4));
+   label->setAlignment(Qt::AlignCenter);
++  label->setWordWrap(true);  // for the note that a trainer has no picture
+   return label;
+ }
+ 
+@@ -173,7 +207,12 @@ void ShowFaces(QComboBox* combo, QLabel* preview, const std::string& disc_path)
+   // Small in the closed box, which keeps its height, and larger in the list.
+   combo->setIconSize(faces.empty() ? QSize(0, 0) : QSize(OrreStyle::Px(28), OrreStyle::Px(21)));
+   if (!dynamic_cast<FaceDelegate*>(combo->itemDelegate()))
++  {
+     combo->setItemDelegate(new FaceDelegate(combo));
++    new ListWidener(combo);
++  }
++  if (combo->isVisible())
++    WidenList(combo);
+ 
+   const auto show = [combo, preview](int index) {
+     const int id = combo->itemData(index).toInt();
+diff --git a/Source/Core/UICommon/XDNetplay/MonFactory.cpp b/Source/Core/UICommon/XDNetplay/MonFactory.cpp
+index 7b4de5b288..d9a4b47928 100644
+--- a/Source/Core/UICommon/XDNetplay/MonFactory.cpp
++++ b/Source/Core/UICommon/XDNetplay/MonFactory.cpp
+@@ -13,6 +13,9 @@ namespace XDNetplay::MonFactory
+ {
+ namespace
+ {
++constexpr u32 SPECIES_MEW = 151;
++constexpr u32 SPECIES_DEOXYS = 410;  // the game's own number, not the National Dex one
++constexpr u32 OBEDIENCE_BIT = 1u << 31;
+ constexpr u32 LANGUAGE_ENGLISH = 0x0202;
+ // Competitive sets assume every move has all three PP Ups on it.
+ constexpr int PP_UPS = 3;
+@@ -301,6 +304,10 @@ std::optional<Gen3Mon> Build(const ShowdownSet& set, const Gen3Data& data,
+     mon.pp[i] = static_cast<u32>(Gen3Data::MoveMaxPp(static_cast<int>(move_ids[i]), PP_UPS));
+   for (size_t i = 0; i < 6; i++)
+     mon.evs[i] = static_cast<u32>(evs[i]);
++  // Mew and Deoxys carry the obedience bit, as the ones from events do. Without it XD refuses the
++  // team after the link upload and waits at the GBA screen for good.
++  if (mon.species == SPECIES_MEW || mon.species == SPECIES_DEOXYS)
++    mon.ribbons |= OBEDIENCE_BIT;
+   mon.met_location = 0;
+   mon.origins = (static_cast<u32>(level) & 0x7F) | ((GAME_EMERALD & 0xF) << 7) |
+                 ((BALL_POKE & 0xF) << 11) | ((OT_GENDER_MALE & 1) << 15);
+diff --git a/Source/Core/UICommon/XDNetplay/MonFactory.h b/Source/Core/UICommon/XDNetplay/MonFactory.h
+index 14328d6fac..7c0f281dcf 100644
+--- a/Source/Core/UICommon/XDNetplay/MonFactory.h
++++ b/Source/Core/UICommon/XDNetplay/MonFactory.h
+@@ -23,7 +23,7 @@ namespace XDNetplay::MonFactory
+ //  - origins: met level = current level, game of origin 3 (Emerald),
+ //    ball 4 (Poke Ball), OT gender male, met location 0
+ //  - PP = 35 for every non-empty move slot, 0 otherwise, PP bonuses 0
+-//  - contest stats, ribbons, status, pokerus all 0
++//  - contest stats, ribbons (but for Mew and Deoxys), status, pokerus all 0
+ //
+ // The PID is chosen deterministically to satisfy, in priority order: nature
+ // (PID % 25), ability slot (PID & 1), gender (PID low byte vs the species
+diff --git a/Source/Core/UICommon/XDNetplay/PracticeBattle.cpp b/Source/Core/UICommon/XDNetplay/PracticeBattle.cpp
+index f4680c94f7..ed4813c3f0 100644
+--- a/Source/Core/UICommon/XDNetplay/PracticeBattle.cpp
++++ b/Source/Core/UICommon/XDNetplay/PracticeBattle.cpp
+@@ -69,6 +69,9 @@ Bot::Format BotFormat(int format_key_value)
+     return Bot::Format::Ou;
+   case FormatRules::FORMAT_REALGAM:
+   case FormatRules::FORMAT_REALGAM_CLASSIC:
++  // Most of the games behind the Realgam numbers were Orre Unlimited.
++  case FormatRules::FORMAT_ORRE_UNLIMITED:
++  case FormatRules::FORMAT_HOENN_UNLIMITED:
+     return Bot::Format::Realgam;
+   default:
+     return Bot::Format::OrreColosseum;
+diff --git a/Source/UnitTests/Core/PracticeBotRealgamTest.cpp b/Source/UnitTests/Core/PracticeBotRealgamTest.cpp
+index 5b08042b8f..b9f71e9804 100644
+--- a/Source/UnitTests/Core/PracticeBotRealgamTest.cpp
++++ b/Source/UnitTests/Core/PracticeBotRealgamTest.cpp
+@@ -6,10 +6,12 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <cmath>
+ #include <cstdint>
+ #include <map>
+ #include <set>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include <gtest/gtest.h>
+@@ -38,7 +40,7 @@ constexpr int VAPOREON = 134, SNORLAX = 143, HERACROSS = 214, HOUNDOOM = 229, BL
+               SHEDINJA = 292, CASTFORM = 351, KYOGRE = 382, GROUDON = 383, RAYQUAZA = 384,
+               JIRACHI = 385;
+ // As the GBA games number them.
+-constexpr int GBA_KYOGRE = 404, GBA_GROUDON = 405, GBA_SALAMENCE = 397;
++constexpr int GBA_KYOGRE = 404, GBA_GROUDON = 405;
+ constexpr int SURF = 57, THUNDER = 87, RAIN_DANCE = 240, ICE_BEAM = 58, PROTECT = 182,
+               TACKLE = 33, PSYCHIC = 94, SOFT_BOILED = 135, REVERSAL = 179, FAKE_OUT = 252,
+               BRICK_BREAK = 280, WEATHER_BALL = 311, DOOM_DESIRE = 353;
+@@ -181,7 +183,15 @@ TEST(PracticeBotRealgam, HasItsOwnNumbers)
+ {
+   EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_REALGAM), Format::Realgam);
+   EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_REALGAM_CLASSIC), Format::Realgam);
+-  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_ORRE_COLOSSEUM), Format::OrreColosseum);
++  // All the restricted ones are allowed there.
++  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_ORRE_UNLIMITED), Format::Realgam);
++  EXPECT_EQ(PracticeBattle::BotFormat(FormatRules::FORMAT_HOENN_UNLIMITED), Format::Realgam);
++  for (const int format : {FormatRules::FORMAT_FREE, FormatRules::FORMAT_ORRE_COLOSSEUM,
++                           FormatRules::FORMAT_HOENN_STADIUM, FormatRules::FORMAT_ORRE_LIMITED,
++                           FormatRules::FORMAT_HOENN_LIMITED})
++  {
++    EXPECT_EQ(PracticeBattle::BotFormat(format), Format::OrreColosseum);
++  }
+   // Four of six, as in Orre Colosseum.
+   EXPECT_FALSE(AllSixBattle(Format::Realgam));
+ }
+@@ -217,47 +227,31 @@ TEST(PracticeBotRealgam, KnowsTheRestrictedOnes)
+   EXPECT_EQ(moves.size(), 4u);
+ }
+ 
+-// Drizzle does not end, whoever dances for rain in it.
+-TEST(PracticeBotRealgam, RainDanceDoesNotShortenDrizzle)
++// The weather is the one XD shows, whoever brought it and however fast they are.
++TEST(PracticeBotRealgam, TakesTheWeatherFromXd)
+ {
+   const std::vector<TeamMon> team = KyogreTeam(200);
+   FakeXd xd;
+-  xd.Mon(0, GBA_SALAMENCE, {RAIN_DANCE, 89, 0, 0});
++  xd.Mon(0, GBA_GROUDON, {RAIN_DANCE, 89, 0, 0});
+   xd.Mon(1, 285, {89, 0, 0, 0});
+   xd.Mon(2, GBA_KYOGRE, team[0].moves);
+   xd.Mon(3, 143, team[1].moves);
+   Session session(team, {}, 1, Format::Realgam);
+-  session.Field(xd.Reader());
+-  EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, Weather::Rain);
+-  // The attacker, its move, and one PP less.
+-  xd.Put32(0x804AF524, FakeXd::POSITIONS[0]);
+-  xd.Put16(FakeXd::POSITIONS[0] + 0x648 + 4, RAIN_DANCE);
+-  xd.bytes[0x80500000 + 4 + 0x82] = 15;
+-  session.Field(xd.Reader());
+-  for (int turn = 2; turn < 12; ++turn)
+-  {
+-    xd.Put16(0x804A1740, turn);
+-    session.Field(xd.Reader());
+-  }
+-  EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, Weather::Rain);
+-}
+-
+-// Of two that open the battle the slower one's weather stays, wherever they stand.
+-TEST(PracticeBotRealgam, TheSlowerLeadsWeatherStays)
+-{
+-  for (const int speed : {100, 400})
++  // Lasting, then the ones that a move brings, and none.
++  const std::vector<std::pair<int, Weather>> shown{
++      {0x4F, Weather::Sun},  {0x50, Weather::Rain}, {0x51, Weather::Sand}, {0x54, Weather::Sun},
++      {0x55, Weather::Rain}, {0x56, Weather::Sand}, {0x53, Weather::Hail}, {0, Weather::None}};
++  int turn = 1;
++  for (const auto& [id, weather] : shown)
+   {
+-    SCOPED_TRACE(speed);
+-    const std::vector<TeamMon> team = KyogreTeam(speed);
+-    FakeXd xd;
+-    xd.Mon(0, GBA_GROUDON, {89, 0, 0, 0});
+-    xd.Mon(1, 285, {89, 0, 0, 0});
+-    xd.Mon(2, GBA_KYOGRE, team[0].moves);
+-    xd.Mon(3, 143, team[1].moves);
+-    Session session(team, {}, 1, Format::Realgam);
++    SCOPED_TRACE(id);
++    xd.Put16(0x804A1740, turn++);
++    xd.Put16(0x804A1730, id);
+     session.Field(xd.Reader());
+-    const Weather stays = speed == 100 ? Weather::Rain : Weather::Sun;
+-    EXPECT_EQ(StateWhenAsked(&session, team, xd).weather, stays);
++    const State state = StateWhenAsked(&session, team, xd);
++    EXPECT_EQ(state.weather, weather);
++    EXPECT_EQ(state.format, Format::Realgam);
++    EXPECT_TRUE(Knows(state.sides[1].mons[0], 14));  // Swords Dance, from its usual set
+   }
+ }
+ 
+@@ -345,6 +339,157 @@ TEST(PracticeBotRealgam, ReversalIsAnAttack)
+   EXPECT_GT(TakesFirst(Facing(heracross, SNORLAX, 17, Weather::None)), 10);
+ }
+ 
++// The score of a turn in which both of its own use their first move, on the first foe.
++float ScoreOf(const State& state)
++{
++  std::vector<Line> lines;
++  ChooseMoves(state, 1, &lines);
++  for (const Line& line : lines)
++  {
++    if (std::ranges::all_of(line.actions, [](const Action& action) {
++          return action.kind == Action::Kind::Move && action.move == 0 && action.target == 0;
++        }))
++    {
++      return line.score;
++    }
++  }
++  ADD_FAILURE() << "not weighed";
++  return 0;
++}
++
++// The same position is played by other numbers than in Orre Colosseum.
++TEST(PracticeBotRealgam, PeoplePlayItDifferently)
++{
++  State state = Facing(Full(KYOGRE, DRIZZLE, {}), GROUDON, DROUGHT, Weather::Rain);
++  std::vector<Line> realgam, orre;
++  ChooseMoves(state, 1, &realgam);
++  state.format = Format::OrreColosseum;
++  ChooseMoves(state, 1, &orre);
++  ASSERT_FALSE(realgam.empty());
++  float most[2] = {};
++  for (const Line& line : realgam)
++    most[0] = std::max(most[0], line.people);
++  for (const Line& line : orre)
++    most[1] = std::max(most[1], line.people);
++  EXPECT_GT(std::abs(most[0] - most[1]), 0.001f);
++}
++
++// The items of one species, by the games' numbers, do something for it and nothing for others.
++TEST(PracticeBotRealgam, ItemsOfOneSpecies)
++{
++  struct Case
++  {
++    int item, species, gba_species, move, foe_move;
++  };
++  constexpr int THUNDERBOLT = 85;
++  const std::vector<Case> cases{{191, 381, 408, PSYCHIC, TACKLE},      // Soul Dew
++                                {191, 381, 408, PROTECT, ICE_BEAM},    // its other half
++                                {192, 366, 373, SURF, TACKLE},         // Deep Sea Tooth
++                                {193, 366, 373, SURF, THUNDERBOLT},    // Deep Sea Scale
++                                {202, 25, 25, THUNDERBOLT, TACKLE},    // Light Ball
++                                {223, 132, 132, TACKLE, TACKLE}};      // Metal Powder
++  for (const Case& c : cases)
++  {
++    SCOPED_TRACE(c.item);
++    const int move = c.move == PROTECT ? SOFT_BOILED : c.move;
++    for (const bool right : {true, false})
++    {
++      float scores[2] = {};
++      for (const bool holds : {false, true})
++      {
++        TeamMon from = OwnKyogre(200);
++        from.species = right ? c.gba_species : 143;
++        from.ability = 0;
++        from.item = holds ? c.item : 0;
++        from.moves = {move, 0, 0, 0};
++        Mon own = OwnMon(from);
++        ASSERT_EQ(own.species, right ? c.species : SNORLAX);
++        own.hp = own.max_hp;
++        State state = Facing(own, SNORLAX, 17, Weather::None);
++        for (size_t i = 0; i < 2; ++i)
++          state.sides[1].mons[i] = Only(SNORLAX, 17, {c.foe_move, 0, 0, 0});
++        scores[holds] = ScoreOf(state);
++      }
++      if (right)
++        EXPECT_GT(scores[1], scores[0]);
++      else
++        EXPECT_FLOAT_EQ(scores[1], scores[0]);
++    }
++  }
++}
++
++// It heals more in the sun and less in any other weather.
++TEST(PracticeBotRealgam, MorningSunGoesByTheWeather)
++{
++  constexpr int ESPEON = 196, MORNING_SUN = 234;
++  const auto score = [&](Weather weather, int move) {
++    Mon own = Only(ESPEON, 28, {move, 0, 0, 0});
++    own.hp = own.max_hp * 0.2f;
++    State state = Facing(own, SNORLAX, 17, weather);
++    for (size_t i = 0; i < 2; ++i)
++      state.sides[1].mons[i] = Only(SNORLAX, 17, {SOFT_BOILED, 0, 0, 0});
++    return ScoreOf(state);
++  };
++  EXPECT_GT(score(Weather::Sun, MORNING_SUN), score(Weather::None, MORNING_SUN) + 0.01f);
++  EXPECT_LT(score(Weather::Rain, MORNING_SUN), score(Weather::None, MORNING_SUN) - 0.01f);
++  EXPECT_NEAR(score(Weather::Rain, SOFT_BOILED), score(Weather::None, SOFT_BOILED), 0.01f);
++}
++
++// What an attack does now and then it does twice as often.
++TEST(PracticeBotRealgam, SereneGraceDoublesChances)
++{
++  constexpr int BODY_SLAM = 34;
++  float scores[2] = {};
++  for (const bool grace : {false, true})
++  {
++    Mon own = Only(JIRACHI, SERENE_GRACE, {BODY_SLAM, 0, 0, 0});
++    own.ability = grace ? SERENE_GRACE : 0;
++    scores[grace] = ScoreOf(Facing(own, KYOGRE, DRIZZLE, Weather::Rain));
++  }
++  EXPECT_GT(scores[1], scores[0]);
++}
++
++// Two come in at once, and the slower one's weather stays, whichever place it takes.
++TEST(PracticeBotRealgam, TheSlowerOnesWeatherStays)
++{
++  State state = Facing(Only(BLISSEY, 30, {SOFT_BOILED, 0, 0, 0}), SNORLAX, 17, Weather::None);
++  Side& own = state.sides[0];
++  own.mons[2] = Full(KYOGRE, DRIZZLE, {});
++  own.mons[3] = Full(GROUDON, DROUGHT, {});
++  own.mons[2].stats[4] = 100;
++  own.mons[3].stats[4] = 200;
++  own.mons[0].hp = own.mons[1].hp = 0;
++  own.active = {-1, -1};
++  std::vector<Line> lines;
++  ChooseSwitches(state, {true, true}, 1, &lines);
++  ASSERT_EQ(lines.size(), 2u);
++  EXPECT_NEAR(lines[0].score, lines[1].score, 0.0001f);
++}
++
++// The team is chosen with what the other side's restricted ones usually have.
++TEST(PracticeBotRealgam, ChoosesItsTeamByItsOwnNumbers)
++{
++  const std::vector<TeamMon> team = KyogreTeam(250);
++  const std::vector<int> foes{GBA_GROUDON, 150, 249, 250, 143, 145};
++  int changed = 0;
++  for (std::uint32_t seed = 1; seed <= 20; ++seed)
++  {
++    State state;
++    state.format = Format::Realgam;
++    for (size_t i = 0; i < 6; ++i)
++    {
++      state.sides[0].mons[i] = OwnMon(team[i]);
++      state.sides[1].mons[i].species = DexNumber(foes[i]);
++      FillUnknown(&state.sides[1].mons[i], 100, Format::Realgam);
++    }
++    const std::array<int, 4> expected = ChooseTeam(state, seed);
++    const std::vector<int> order = Session(team, foes, 1, Format::Realgam).ChooseOrder(seed);
++    EXPECT_TRUE(std::equal(expected.begin(), expected.end(), order.begin()));
++    changed += order != Session(team, foes, 1).ChooseOrder(seed);
++  }
++  EXPECT_GT(changed, 0);
++}
++
+ // A flinch that is certain stays certain. No Pokemon has both, so the Pokemon is made up.
+ TEST(PracticeBotRealgam, SereneGraceDoesNotPassCertainty)
+ {
+diff --git a/Source/UnitTests/Core/PracticeBotTest.cpp b/Source/UnitTests/Core/PracticeBotTest.cpp
+index 4d61d8c9e0..749e0e4600 100644
+--- a/Source/UnitTests/Core/PracticeBotTest.cpp
++++ b/Source/UnitTests/Core/PracticeBotTest.cpp
+@@ -11,6 +11,7 @@
+ #include <random>
+ #include <set>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include <gtest/gtest.h>
+@@ -23,6 +24,8 @@
+ #include "Core/XDPractice/PracticeSession.h"
+ #include "UICommon/XDNetplay/FormatRules.h"
+ #include "UICommon/XDNetplay/Gen3Data.h"
++#include "UICommon/XDNetplay/Gen3Mon.h"
++#include "UICommon/XDNetplay/Gen3Save.h"
+ #include "UICommon/XDNetplay/MonFactory.h"
+ #include "UICommon/XDNetplay/PracticeBattle.h"
+ #include "UICommon/XDNetplay/SampleTeams.h"
+@@ -568,6 +571,69 @@ TEST(PracticeBot, DoublesOuNeedsNoPick)
+   EXPECT_EQ(session.GetAnswered(), 2);
+ }
+ 
++// The ability a foe mostly has, which is not always its first.
++TEST(PracticeBot, GuessesTheUsualAbility)
++{
++  constexpr int THICK_FAT = 47, NATURAL_CURE = 30, LIGHTNING_ROD = 31, ROCK_HEAD = 69;
++  for (const auto& [species, ability] :
++       std::map<int, int>{{143, THICK_FAT}, {121, NATURAL_CURE}, {105, LIGHTNING_ROD},
++                          {142, ROCK_HEAD}})
++  {
++    for (const Format format : {Format::OrreColosseum, Format::DoublesOu, Format::Realgam})
++    {
++      Mon mon;
++      mon.species = species;
++      FillUnknown(&mon, 100, format);
++      EXPECT_EQ(mon.ability, ability) << species;
++    }
++  }
++  // What is known stays.
++  Mon snorlax;
++  snorlax.species = 143;
++  snorlax.ability = 17;
++  FillUnknown(&snorlax, 100);
++  EXPECT_EQ(snorlax.ability, 17);
++}
++
++// Without the bit XD refuses a team with one of them.
++TEST(PracticeBot, MewAndDeoxysObey)
++{
++  std::string json;
++  ASSERT_TRUE(File::ReadFileToString(XDNETPLAY_SYS_DIR "gen3data.json", json));
++  const auto data = Gen3Data::FromJson(json);
++  ASSERT_TRUE(data.has_value());
++  const std::vector<std::pair<std::string, u32>> all{{"Mew", 1u << 31}, {"Deoxys", 1u << 31},
++                                                     {"Mewtwo", 0},     {"Celebi", 0},
++                                                     {"Jirachi", 0},    {"Kyogre", 0}};
++  std::vector<Gen3Mon> party;
++  for (const auto& [name, ribbons] : all)
++  {
++    SCOPED_TRACE(name);
++    ShowdownSet set;
++    set.species = name;
++    set.level = 50;
++    set.moves = {"Psychic"};
++    const auto mon = MonFactory::Build(set, *data, "CHOBOT", 1);
++    ASSERT_TRUE(mon.has_value());
++    EXPECT_EQ(mon->ribbons, ribbons);
++    party.push_back(*mon);
++  }
++  EXPECT_EQ(MonFactory::RaisePartyToLevel100(party, *data), 6);
++
++  std::string bytes;
++  ASSERT_TRUE(File::ReadFileToString(XDNETPLAY_SYS_DIR "EMERALD-3.sav", bytes));
++  auto save = EmeraldSave::Create(std::vector<u8>(bytes.begin(), bytes.end()));
++  ASSERT_TRUE(save.has_value());
++  ASSERT_TRUE(save->WriteParty(party));
++  const auto again = EmeraldSave::Create(save->ToBytes());
++  ASSERT_TRUE(again.has_value());
++  const auto read = again->ReadParty();
++  ASSERT_TRUE(read.has_value());
++  ASSERT_EQ(read->size(), all.size());
++  for (size_t i = 0; i < all.size(); ++i)
++    EXPECT_EQ((*read)[i].ribbons, all[i].second) << all[i].first;
++}
++
+ TEST(PracticeBot, BringsFourDifferentOnes)
+ {
+   const std::vector<TeamMon> team = Team();
+@@ -1103,6 +1169,63 @@ TEST(PracticeBot, TakesEveryWordOfAQuestion)
+   }
+ }
+ 
++// A Substitute stands for as long as XD has it: a hit may leave it up, and a move that hits all
++// may break it with somebody else for its main target.
++TEST(PracticeBot, FollowsSubstitutesInDoubles)
++{
++  constexpr int SELF_DESTRUCT = 120;
++  const std::vector<TeamMon> team = Team();
++  const std::array<int, 4> brought{4, 1, 2, 3}, hp{520, 320, 400, 260};
++  FakeXd xd = Battle(team, brought);
++  xd.Mon(1, SWAMPERT, 400, {164, 58, 182, 57});
++  Session session(team, {SALAMENCE, SWAMPERT}, 5);
++  // The records of GBA 1's second position and GBA 2's.
++  constexpr std::uint32_t FOES = 0x804A3BB8 + 0x308 + (0x14 - 9) * 16;
++  constexpr std::uint32_t OWN = 0x804AAAA8 + 0x308 + (0x14 - 9) * 16;
++  const auto expect = [&](bool foe, bool own) {
++    for (int slot = 0; slot < 2; ++slot)
++    {
++      ASSERT_TRUE(Send(&session, Question(team, brought, hp, slot, false), xd.Reader()));
++      const State& state = session.GetState();
++      EXPECT_FALSE(state.sides[1].mons[0].substitute);
++      EXPECT_EQ(state.sides[1].mons[1].substitute, foe);
++      EXPECT_FALSE(state.sides[0].mons[0].substitute);
++      EXPECT_EQ(state.sides[0].mons[1].substitute, own);
++    }
++  };
++  // Position, move and target; one PP less tells that it was used.
++  const auto use = [&](int position, std::uint32_t slot, int move, std::uint32_t target) {
++    constexpr std::array<std::uint32_t, 4> POSITIONS{0x804A3324, 0x804A3BB8, 0x804AA214,
++                                                     0x804AAAA8};
++    xd.Put32(0x804AF524, POSITIONS[position]);
++    xd.Put32(0x804AF528, target);
++    xd.Put16(POSITIONS[position] + 0x648 + 4, move);
++    --xd.bytes[0x80500000 + std::uint32_t(position) * 0x1000 + 4 + 0x82 + slot * 4];
++    session.Field(xd.Reader());
++  };
++  const auto turn = [&](int number) {
++    xd.Put16(0x804A1740, number);
++    session.Field(xd.Reader());
++  };
++  session.Field(xd.Reader());
++  expect(false, false);
++  use(1, 0, 164, 0x804A3BB8);
++  xd.Put16(FOES, 0x14);
++  xd.Put16(OWN, 0x14);
++  turn(2);
++  expect(true, true);
++  // Hit, but still there.
++  use(3, 0, 85, 0x804A3BB8);
++  turn(3);
++  expect(true, true);
++  // Aimed at the one in front.
++  use(2, 2, SELF_DESTRUCT, 0x804A3324);
++  xd.Put16(FOES, 0);
++  xd.Put16(OWN, 0);
++  turn(4);
++  expect(false, false);
++}
++
+ // The first position's Pokemon left for the bench, then the second one's fell: the one that left
+ // stands where its replacement was and may come back in. Only XD's word that somebody is on the way
+ // in rules a place out.
+@@ -1358,7 +1481,7 @@ TEST(PracticeBot, SinglesFollowsConditions)
+   battle.OnSide(1, 0x48, 5, 1);
+   battle.OnSide(2, 0x49, 5, 4);
+   battle.OnSide(2, 0x4B, 5, 2);
+-  battle.Condition(SingleBattle::FLOOR, 0x54, 5, 2);
++  battle.Condition(SingleBattle::FLOOR, 0x55, 5, 2);
+   battle.OnPlace(FOE, 0x14, 255, 0, 82);
+   battle.OnPlace(OWN, 0x14, 255, 0, 36);
+   battle.OnPlace(FOE, 0x09, 4, 1);
+@@ -1979,6 +2102,142 @@ TEST(PracticeBot, TapsThroughAReplacement)
+   }
+ }
+ 
++// The bot's own Self-Destruct: XD asks for one position after the other, and the list keeps the
++// order of the battle, with the fainted ones in it. In a team of four the last two half-bytes of
++// the places stand for nobody.
++TEST(PracticeBot, ReplacesAfterItsOwnExplosion)
++{
++  struct Case
++  {
++    std::array<int, 4> hp;
++    int slot;
++    int coming_in;  // for the other position, or 0
++    std::vector<Key> keys;
++  };
++  constexpr Key A = Key::A, DOWN = Key::Down;
++  const std::vector<Case> cases{
++      {{0, 320, 400, 260}, 0, 0, {DOWN, DOWN, A, A}},
++      {{360, 0, 400, 260}, 1, 0, {DOWN, DOWN, A, A}},
++      {{0, 0, 400, 260}, 0, 0, {DOWN, DOWN, A, A}},
++      {{0, 0, 400, 260}, 1, 3, {DOWN, DOWN, A, A}},
++      {{0, 0, 400, 260}, 1, 2, {DOWN, DOWN, DOWN, A, A}},
++      {{0, 320, 400, 0}, 0, 0, {DOWN, DOWN, A, A}},
++      {{0, 320, 0, 260}, 0, 0, {DOWN, DOWN, DOWN, A, A}},
++      {{360, 0, 0, 260}, 1, 0, {DOWN, DOWN, DOWN, A, A}},
++      {{0, 0, 0, 260}, 0, 0, {DOWN, DOWN, DOWN, A, A}},
++  };
++  const std::vector<TeamMon> team = Team();
++  const std::array<int, 4> brought{0, 1, 2, 3};
++  for (size_t i = 0; i < cases.size(); ++i)
++  {
++    for (const bool foes_fell : {false, true})
++    {
++      SCOPED_TRACE(testing::Message() << "case " << i << ", foes fell " << foes_fell);
++      const Case& now_asked = cases[i];
++      FakeXd xd = Battle(team, brought);
++      for (int k = 0; k < 2; ++k)
++      {
++        xd.Mon(2 + k, team[k].species, now_asked.hp[k], team[k].moves);
++        if (foes_fell)
++          xd.Put16(0x80500000 + std::uint32_t(k) * 0x1000 + 8, 0);
++      }
++      Session session(team, {SALAMENCE, SWAMPERT}, 11);
++      session.Field(xd.Reader());
++      std::vector<Word4> question = Question(team, brought, now_asked.hp, now_asked.slot, true);
++      for (int k = 0; k < 4; ++k)
++      {
++        int place = k < 2 ? 2 : 0;
++        if (now_asked.hp[k] == 0)
++          place = 1;
++        else if (now_asked.coming_in != 0 && k == now_asked.coming_in)
++          place = 3;
++        question[2][k / 2] |= std::uint8_t(place << (k % 2 * 4));
++      }
++      question[2][3] = 4;
++      ASSERT_TRUE(Send(&session, question, xd.Reader()));
++      session.Think();
++
++      std::vector<Key> keys;
++      Key last = Key::None;
++      std::uint64_t now = 0;
++      for (; now < 6000 && keys.size() < now_asked.keys.size(); now += 50)
++      {
++        const Key key = session.Tap(now);
++        if (key != Key::None && key != last)
++        {
++          // The list takes this long to appear.
++          EXPECT_GE(now, 2000u);
++          keys.push_back(key);
++        }
++        last = key;
++      }
++      EXPECT_EQ(keys, now_asked.keys);
++      EXPECT_LT(now, 5500u);
++
++      const int shown = int(std::ranges::count(now_asked.keys, DOWN));
++      Word4 word{std::uint8_t(shown), 0, 2, 0};
++      // With one left the plan may have it on the other position; the GBA's own pick is right then.
++      session.Answer(word.data());
++      EXPECT_GE(word[0], 2);
++      ASSERT_LT(word[0], 4);
++      EXPECT_GT(now_asked.hp[word[0]], 0);
++      EXPECT_NE(int(word[0]), now_asked.coming_in);
++      EXPECT_EQ(word[2], 2);
++      EXPECT_FALSE(session.IsAsked());
++    }
++  }
++}
++
++// Both of its positions are empty at once: the second question follows the first answer, and its
++// presses start afresh.
++TEST(PracticeBot, ReplacesBothAfterAnExplosion)
++{
++  const std::vector<TeamMon> team = Team();
++  const std::array<int, 4> brought{0, 1, 2, 3}, hp{0, 0, 400, 260};
++  FakeXd xd = Battle(team, brought);
++  for (int i = 0; i < 2; ++i)
++    xd.Mon(2 + i, team[i].species, 0, team[i].moves);
++  for (std::uint32_t seed = 0; seed < 20; ++seed)
++  {
++    SCOPED_TRACE(seed);
++    Session session(team, {SALAMENCE, SWAMPERT}, seed);
++    session.Field(xd.Reader());
++    std::uint64_t now = 100000;
++    std::array<int, 2> came{};
++    for (int slot = 0; slot < 2; ++slot)
++    {
++      std::vector<Word4> question = Question(team, brought, hp, slot, true);
++      question[2] = {0x11, 0, 0, 4};
++      if (slot == 1)
++        question[2][1] = std::uint8_t(3 << (came[0] % 2 * 4));
++      ASSERT_TRUE(Send(&session, question, xd.Reader()));
++      session.Think();
++      const std::uint64_t asked_at = now;
++      size_t cursor = 0;
++      int confirms = 0;
++      Key last = Key::None;
++      for (; confirms < 2 && now < asked_at + 20000; now += 50)
++      {
++        const Key key = session.Tap(now);
++        if (key != last)
++        {
++          cursor += key == Key::Down;
++          confirms += key == Key::A;
++        }
++        last = key;
++      }
++      EXPECT_LT(now - asked_at, 6000u);
++      // A refused one would only bring up a message.
++      EXPECT_EQ(cursor, slot == 1 && came[0] == 2 ? 3u : 2u);
++      Word4 word{std::uint8_t(cursor), 0, 2, 0};
++      EXPECT_TRUE(session.Answer(word.data()));
++      came[slot] = word[0];
++      EXPECT_TRUE(word[0] == 2 || word[0] == 3);
++    }
++    EXPECT_NE(came[0], came[1]);
++  }
++}
++
+ // The same battle from the other GBA: the bot sits on XD's first two positions, and its targets are
+ // the last two.
+ TEST(PracticeBot, PlaysGba1AsWell)
+-- 
+2.39.5 (Apple Git-154)
+
