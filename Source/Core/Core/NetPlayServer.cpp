@@ -1486,12 +1486,17 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
       {
         // The write completes synchronously here, before the chat ack below and
         // therefore before any Start can read the file.
-        result = m_dialog ? m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{}).line :
-                            std::string{};
+        XdTeamResult submitted;
+        if (m_dialog)
+          submitted = m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{});
+        result = submitted.line;
         // Recorded even when the injection failed: after the reset above the slot holds only the
         // host's data or this sender's, and OnTeamSubmission already stashed this sender's model.
         m_xd_slot_owner = player.xd_serial;
         m_xd_slot_owner_name = player.name;
+        // A refused team leaves an accepted one of the same player in place.
+        if (submitted.applied)
+          m_xd_slot_team_in = true;
         seats_changed = true;
       }
     }
@@ -1524,6 +1529,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
       if (m_xd_slot_owner != 0)
       {
         m_xd_slot_owner = XD_SLOT_OWNER_ORPHANED;
+        m_xd_slot_team_in = false;
         teams_reset = true;
       }
       std::lock_guard lkp(m_crit.players);
@@ -3503,6 +3509,7 @@ bool NetPlayServer::ResetXdSlotLocked(bool announce)
   if (announce)
     SendChatMessage(fmt::format("{}'s submitted team was cleared.", m_xd_slot_owner_name));
   m_xd_slot_owner = 0;
+  m_xd_slot_team_in = false;
   m_xd_slot_owner_name.clear();
   return true;
 }
@@ -3532,7 +3539,7 @@ void NetPlayServer::SendXdSeats()
       continue;
     const Client& holder = m_players.at(seats[i]);
     const bool team_in = staged ? holder.xd_stage :
-                                  (m_xd_slot_owner != 0 && holder.xd_serial == m_xd_slot_owner);
+                                  (m_xd_slot_team_in && holder.xd_serial == m_xd_slot_owner);
     if (team_in)
       team_bits |= static_cast<u8>(1u << i);
   }

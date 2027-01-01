@@ -521,6 +521,7 @@ public:
   std::shared_ptr<const UICommon::GameFile> game;
   std::mutex mutex;
   std::string chat;
+  NetPlay::XdTeamResult team_result;
   std::atomic<int> started{0};
   std::atomic<int> aborted{0};
   std::atomic<int> lost{0};
@@ -543,7 +544,13 @@ public:
   NetPlay::XdTeamResult OnTeamSubmission(const std::string&, const std::string&,
                                          const NetPlay::XdTeamTarget&) override
   {
-    return {};
+    std::lock_guard lk(mutex);
+    return team_result;
+  }
+  void SetTeamResult(NetPlay::XdTeamResult result)
+  {
+    std::lock_guard lk(mutex);
+    team_result = std::move(result);
   }
   bool OnXdGuestSlotReset() override { return true; }
   void OnRoomClosed() override {}
@@ -825,6 +832,51 @@ TEST_F(NetPlayRoom, ClosingDoesNotHang)
   m_server.reset();
   // The server's own thread may take a second to notice, then half a second for the guest.
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
+}
+
+TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
+  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+
+  // Sends a team and returns the "team in" bits of the next seats message.
+  const auto submit = [&](bool applied) {
+    m_ui.SetTeamResult({.applied = applied, .line = applied ? "fine" : "team not applied - no"});
+    sf::Packet team;
+    team << NetPlay::MessageID::TeamData << std::string("made up");
+    guest.Send(team);
+    std::optional<int> bits;
+    bool answered = false;
+    guest.WaitFor([&](sf::Packet& packet) {
+      NetPlay::MessageID id;
+      packet >> id;
+      if (id == NetPlay::MessageID::XdSeats)
+      {
+        u8 kind, team_bits;
+        std::array<NetPlay::PlayerId, 3> seats;
+        packet >> kind;
+        for (NetPlay::PlayerId& seat : seats)
+          packet >> seat;
+        packet >> team_bits;
+        bits = team_bits;
+      }
+      if (id == NetPlay::MessageID::ChatMessage)
+      {
+        NetPlay::PlayerId from;
+        std::string text;
+        packet >> from >> text;
+        answered = text.find("submitted a team") != std::string::npos;
+      }
+      return answered && bits.has_value();
+    });
+    return bits.value_or(-1);
+  };
+  EXPECT_EQ(0, submit(false));
+  const int in = submit(true);
+  EXPECT_GT(in, 0);
+  // The accepted one is still in the slot.
+  EXPECT_EQ(in, submit(false));
 }
 
 TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)

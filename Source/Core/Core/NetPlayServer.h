@@ -474,6 +474,9 @@ private:
   // host's own data is there, and that player's name for the "cleared" line.
   std::atomic<u32> m_xd_slot_owner{0};
   std::string m_xd_slot_owner_name;
+  // Whether a team of that player was accepted into the slot. The owner is recorded for a refused
+  // one as well.
+  std::atomic<bool> m_xd_slot_team_in{false};
   // An m_xd_slot_owner that matches no connection: the slot holds a team nobody may play (the host
   // switched between playing and watching), so it reads stale and is reset before its next use.
   static constexpr u32 XD_SLOT_OWNER_ORPHANED = 0xFFFFFFFF;
