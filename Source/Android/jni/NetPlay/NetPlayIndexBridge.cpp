@@ -38,6 +38,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -62,6 +63,7 @@
 #include "UICommon/XDNetplay/Gen3Data.h"
 #include "UICommon/XDNetplay/Gen3Mon.h"
 #include "UICommon/XDNetplay/Gen3Sprites.h"
+#include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/SaveImport.h"
 #include "UICommon/XDNetplay/ShowdownParser.h"
@@ -141,6 +143,26 @@ jintArray ToJIntArray(JNIEnv* env, const std::vector<int>& values)
     env->SetIntArrayRegion(result, 0, count, copy.data());
   }
   return result;
+}
+
+// Battle-style helper: drops the SI ports a practice boot set for its own run.
+void ClearPracticePorts()
+{
+  for (int port = 0; port < 4; ++port)
+    Config::DeleteKey(Config::LayerType::CurrentRun, Config::GetInfoForSIDevice(port));
+}
+
+// Set by a practice boot, which also dresses the bot as the guest trainer.
+std::atomic<bool> s_practice_prepared = false;
+
+// Battle-style helper: takes a practice boot back, for a boot that is not one. Only with no game
+// running. A practice battle that ended has cleaned up already, and little is left to do then.
+void DropPracticeBoot()
+{
+  XDNetplay::PracticeBattle::Cancel();
+  ClearPracticePorts();
+  if (s_practice_prepared.exchange(false))
+    XDNetplay::BattleCustomizer::SetGuestModel(std::nullopt);
 }
 }  // namespace
 
@@ -428,6 +450,9 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativePrepar
   // alone, which in a netplay game could make the two machines run different codes.
   if (!Core::IsUninitialized(Core::System::GetInstance()))
     return;
+  // Not a practice battle: the bot stays out, and the ports are the saved ones again. Before the
+  // ports are read below.
+  DropPracticeBoot();
   // A solo multi battle only when SI port 1 is the XD Multi device and the format is Multi (the
   // launcher keeps port 1 on it only then); every other solo boot gets a 1v1 block.
   const bool multi_solo =
@@ -444,6 +469,57 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativePrepar
   // disposable -- put the real import back so this solo boot plays the user's
   // own save again (DisposableSave.h). No-op while a room is open.
   XDNetplay::DisposableSave::HealLeftoverSession();
+}
+
+// A practice battle's boot: the bot on GBA 2 (UICommon/XDNetplay/PracticeBattle.h). Returns "" when
+// the boot may go ahead, else the reason for the player; nothing is armed then.
+JNIEXPORT jstring JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativePreparePracticeBoot(
+    JNIEnv* env, jobject)
+{
+  // The leftover heal goes first here: Prepare reads the player's save for the bot, and
+  // PrepareForStart logs it. It stands down by itself while a game runs.
+  XDNetplay::DisposableSave::HealLeftoverSession();
+
+  std::string error;
+  if (!XDNetplay::PracticeBattle::Prepare(&error))
+  {
+    if (Core::IsUninitialized(Core::System::GetInstance()))
+      DropPracticeBoot();
+    return ToJString(env, error.empty() ? "The practice battle could not be set up." : error);
+  }
+  s_practice_prepared = true;
+
+  // A 1v1 for this boot only, whatever solo is set to (it may be a multi battle): a pad on port 1,
+  // GBAs on ports 2 and 3, no GBA on port 4. The current-run layer is dropped when the game ends,
+  // so the saved ports stay as they are.
+  ClearPracticePorts();
+  const auto& port_1 = Config::GetInfoForSIDevice(0);
+  const auto& port_4 = Config::GetInfoForSIDevice(3);
+  if (Config::Get(port_1) == SerialInterface::SIDEVICE_GC_GBA_XDMULTI)
+    Config::SetCurrent(port_1, SerialInterface::SIDEVICE_GC_CONTROLLER);
+  for (const int channel : {1, 2})
+  {
+    const auto& gba_port = Config::GetInfoForSIDevice(channel);
+    if (Config::Get(gba_port) != SerialInterface::SIDEVICE_GC_GBA_EMULATED)
+      Config::SetCurrent(gba_port, SerialInterface::SIDEVICE_GC_GBA_EMULATED);
+  }
+  if (Config::Get(port_4) == SerialInterface::SIDEVICE_GC_GBA_EMULATED)
+    Config::SetCurrent(port_4, SerialInterface::SIDEVICE_NONE);
+
+  XDNetplay::BattleCustomizer::PrepareForStart(XDNetplay::BattleCustomizer::StartKind::OneVsOne);
+  return ToJString(env, "");
+}
+
+// A practice boot that never started (the player backed out of it): the bot and its ports go.
+// Not while a game runs; the end of a practice battle cleans up by itself.
+JNIEXPORT void JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeCancelPractice(JNIEnv*,
+                                                                                         jobject)
+{
+  if (!Core::IsUninitialized(Core::System::GetInstance()))
+    return;
+  DropPracticeBoot();
 }
 
 // Saved teams for the Submit Team sheet (UICommon/XDNetplay/TeamInjector.h). Local files only.

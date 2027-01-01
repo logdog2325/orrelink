@@ -43,6 +43,8 @@ add_library(uicommon
   XDNetplay/PartyBundle.h
   XDNetplay/SaveImport.cpp
   XDNetplay/SaveImport.h
+  XDNetplay/PracticeBattle.cpp
+  XDNetplay/PracticeBattle.h
   XDNetplay/SampleTeams.cpp
   XDNetplay/SampleTeams.h
   XDNetplay/ShowdownParser.cpp

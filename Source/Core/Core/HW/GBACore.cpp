@@ -39,6 +39,7 @@
 #include "Core/Host.h"
 #include "Core/NetPlayProto.h"
 #include "Core/System.h"
+#include "Core/XDPractice/PracticeMode.h"
 
 #include "VideoCommon/OnScreenDisplay.h"
 
@@ -313,8 +314,12 @@ bool Core::Start(u64 gc_ticks)
     m_core->getGameInfo(m_core, &info);
     m_game_title = info.title;
 
-    m_save_path = NetPlay::IsNetPlayRunning() ? NetPlay::GetGBASavePath(m_device_number) :
-                                                GetSavePath(m_rom_path, m_device_number);
+    if (NetPlay::IsNetPlayRunning())
+      m_save_path = NetPlay::GetGBASavePath(m_device_number);
+    else if (XDPracticeMode::IsBot(m_device_number))
+      m_save_path = XDPracticeMode::GetSavePath();  // the player's own saves stay out of it
+    else
+      m_save_path = GetSavePath(m_rom_path, m_device_number);
     if (!m_save_path.empty() && !LoadSave(m_save_path.c_str()))
       return false;
   }

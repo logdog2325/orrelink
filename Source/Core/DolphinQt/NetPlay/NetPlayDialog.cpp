@@ -88,6 +88,7 @@
 #include "UICommon/XDNetplay/Gen3Save.h"
 #include "UICommon/XDNetplay/MultiStart.h"
 #include "UICommon/XDNetplay/PartyBundle.h"
+#include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/ShowdownParser.h"
 #include "UICommon/XDNetplay/TeamInjector.h"
@@ -891,6 +892,8 @@ void NetPlayDialog::show(std::string nickname, bool use_traversal)
   // and the disposable-save swap now belong to a LIVE room. OnRoomClosed's
   // EndSession is the matching clear.
   XDNetplay::BattleCustomizer::BeginSession();
+  // No bot in a room, whichever window opened it.
+  XDNetplay::PracticeBattle::Cancel();
 
   m_nickname = std::move(nickname);
   m_use_traversal = use_traversal;

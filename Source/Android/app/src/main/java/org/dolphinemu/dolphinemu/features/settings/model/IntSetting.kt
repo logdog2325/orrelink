@@ -199,6 +199,15 @@ enum class IntSetting(
         0
     ),
 
+    // The practice bot's trainer model (0x2A = Robo Groudon). Same key as the
+    // C++ MAIN_XD_PRACTICE_MODEL.
+    MAIN_XD_PRACTICE_MODEL(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "PracticeModel",
+        0x2A
+    ),
+
     // The one-tap battle FORMAT pick, persisted like the Battle Style keys.
     // Same key as the C++ MAIN_XD_FORMAT; values are FormatBridge.FORMAT_*:
     // 1 = Orre Colosseum (the default for a user who never picked one, as in

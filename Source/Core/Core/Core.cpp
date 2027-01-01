@@ -82,6 +82,7 @@
 #include "Core/State.h"
 #include "Core/System.h"
 #include "Core/WiiRoot.h"
+#include "Core/XDPractice/PracticeMode.h"
 
 #ifdef USE_MEMORYWATCHER
 #include "Core/MemoryWatcher.h"
@@ -981,6 +982,7 @@ void Callback_NewField(Core::System& system)
 
   AchievementManager::GetInstance().DoFrame();
   XDBattleRecorder::OnField(system);
+  XDPracticeMode::OnField(system);
 }
 
 void UpdateTitle(Core::System& system)

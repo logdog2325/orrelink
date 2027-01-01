@@ -88,6 +88,12 @@ fun XDLauncherScreen(
     onTeamEditor: () -> Unit,
     onUseTeam: (String) -> Unit,
     onPlayXd: () -> Unit,
+    onPracticeBattle: () -> Unit,
+    practiceName: String,
+    practiceModelId: Int,
+    practiceTeam: String,
+    onPracticeOpponentChanged: (String, Int, String) -> Unit,
+    onResetPracticeOpponent: () -> Unit,
     onBattle: () -> Unit,
     modelOptions: List<BattleStyleBridge.StyleOption>,
     musicOptions: List<BattleStyleBridge.StyleOption>,
@@ -194,6 +200,21 @@ fun XDLauncherScreen(
                             onClick = onPlayXd,
                             enabled = canPlay
                         )
+                        // The bot plays the second GBA, so both need the Emerald ROM.
+                        MenuRow(
+                            title = "Practice battle",
+                            detail = "Battle a bot offline",
+                            onClick = onPracticeBattle,
+                            enabled = canPlay && emeraldRomSet
+                        )
+                        val botName =
+                            practiceName.ifBlank { XDLauncherActivity.PRACTICE_DEFAULT_NAME }
+                        val botTeam = practiceTeam.ifEmpty { "random sample team" }
+                        MenuRow(
+                            title = "Change opponent",
+                            detail = "$botName, $botTeam",
+                            onClick = { page = LauncherPage.Opponent }
+                        )
                     },
                     right = {
                         SeaPanel("Next battle") {
@@ -270,6 +291,15 @@ fun XDLauncherScreen(
                     )
                 }
 
+                LauncherPage.Opponent -> PracticeOpponentPage(
+                    name = practiceName,
+                    modelId = practiceModelId,
+                    team = practiceTeam,
+                    modelOptions = modelOptions,
+                    onChanged = onPracticeOpponentChanged,
+                    onReset = onResetPracticeOpponent
+                )
+
                 LauncherPage.Setup -> TwoColumns(
                     left = {
                         ReadinessCard(
@@ -318,7 +348,8 @@ fun XDLauncherScreen(
 }
 
 private enum class LauncherPage(val title: String) {
-    Home("OrreLink"), Teams("Teams"), Settings("Battle settings"), Setup("Set-up")
+    Home("OrreLink"), Teams("Teams"), Settings("Battle settings"), Opponent("Practice opponent"),
+    Setup("Set-up")
 }
 
 private fun List<BattleStyleBridge.StyleOption>.nameOf(id: Int): String =
@@ -347,6 +378,60 @@ private fun TwoColumns(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = gap) {
                 left()
                 right()
+            }
+        }
+    }
+}
+
+/** The practice bot's name, trainer and team. Each change is saved at once. */
+@Composable
+private fun PracticeOpponentPage(
+    name: String,
+    modelId: Int,
+    team: String,
+    modelOptions: List<BattleStyleBridge.StyleOption>,
+    onChanged: (String, Int, String) -> Unit,
+    onReset: () -> Unit
+) {
+    // "" is the random pick. A saved team named like a sample team is left out: shared core
+    // would use the sample.
+    val teams = remember {
+        val samples = TeamsBridge.sampleTeams.map { it.name }
+        listOf("") + SaveImportBridge.listSavedTeams().filter { it !in samples } + samples
+    }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        SeaPanel(null) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { onChanged(it.take(7), modelId, team) },
+                    singleLine = true,
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                BattleStyleDropdown(
+                    label = "Trainer",
+                    options = modelOptions,
+                    selectedId = modelId,
+                    defaultLabel = "Guest model from Battle settings",
+                    onSelected = { onChanged(name, it, team) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                // The format picker is a plain list of numbered names; here the number is the
+                // place in the list.
+                FormatDropdown(
+                    label = "Team",
+                    formats = teams.mapIndexed { index, entry ->
+                        index to entry.ifEmpty { "Random sample team" }
+                    },
+                    selectedId = teams.indexOf(team).coerceAtLeast(0),
+                    fallbackId = 0,
+                    onSelected = { onChanged(name, modelId, teams[it]) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = onReset) {
+                    Text("Reset to ${XDLauncherActivity.PRACTICE_DEFAULT_NAME}")
+                }
             }
         }
     }

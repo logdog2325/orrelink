@@ -97,6 +97,22 @@ enum class StringSetting(
         ""
     ),
 
+    // The practice bot's name (7 characters at most) and team ("" = a random
+    // sample team, else a sample or saved team's name). Same keys as the C++
+    // MAIN_XD_PRACTICE_NAME / _TEAM.
+    MAIN_XD_PRACTICE_NAME(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "PracticeName",
+        "CHOBOT"
+    ),
+    MAIN_XD_PRACTICE_TEAM(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "PracticeTeam",
+        ""
+    ),
+
     // Guest Submit Team sheet persistence: last-submitted Showdown text and
     // in-game trainer name, so a joiner does not retype them every session.
     // Same keys as the C++ MAIN_XD_SUBMIT_TEAM_B64/_NAME (MainSettings.h has

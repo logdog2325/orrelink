@@ -426,6 +426,11 @@ const Info<int> MAIN_XD_STYLE_HOST_MODEL{{System::Main, "XDNetplay", "StyleHostM
 const Info<int> MAIN_XD_STYLE_GUEST_MODEL{{System::Main, "XDNetplay", "StyleGuestModel"}, 0};
 const Info<int> MAIN_XD_STYLE_MUSIC{{System::Main, "XDNetplay", "StyleMusic"}, 0};
 const Info<int> MAIN_XD_STYLE_VENUE{{System::Main, "XDNetplay", "StyleVenue"}, 0};
+const Info<std::string> MAIN_XD_PRACTICE_NAME{{System::Main, "XDNetplay", "PracticeName"},
+                                              "CHOBOT"};
+const Info<int> MAIN_XD_PRACTICE_MODEL{{System::Main, "XDNetplay", "PracticeModel"},
+                                       0x2A};  // Robo Groudon
+const Info<std::string> MAIN_XD_PRACTICE_TEAM{{System::Main, "XDNetplay", "PracticeTeam"}, ""};
 const Info<int> MAIN_XD_FORMAT{{System::Main, "XDNetplay", "Format"},
                               1};  // FormatRules::FORMAT_ORRE_COLOSSEUM
 const Info<bool> MAIN_XD_MULTI_ENABLED{{System::Main, "XDNetplay", "MultiEnabled"}, true};

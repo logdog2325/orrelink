@@ -91,4 +91,18 @@ object BattleStyleBridge {
     fun prepareForBoot() = nativePrepareForBoot()
 
     private external fun nativePrepareForBoot()
+
+    /**
+     * Sets the next boot up as a practice battle against the bot on GBA 2, in
+     * place of [prepareForBoot]. Returns null when the boot may go ahead, else
+     * the reason to show the player.
+     */
+    fun preparePracticeBoot(): String? = nativePreparePracticeBoot().ifEmpty { null }
+
+    private external fun nativePreparePracticeBoot(): String
+
+    /** Takes back a practice boot that never started. Does nothing while a game runs. */
+    fun cancelPractice() = nativeCancelPractice()
+
+    private external fun nativeCancelPractice()
 }

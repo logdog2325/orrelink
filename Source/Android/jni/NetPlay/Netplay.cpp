@@ -37,6 +37,7 @@
 #include "UICommon/XDNetplay/Gen3Save.h"
 #include "UICommon/XDNetplay/MultiStart.h"
 #include "UICommon/XDNetplay/PartyBundle.h"
+#include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/TeamInjector.h"
 
 #include "jni/AndroidCommon/AndroidCommon.h"
@@ -796,6 +797,8 @@ Java_org_dolphinemu_dolphinemu_features_netplay_NetplaySession_nativeStartGame(J
   // ships (mirrors the desktop ApplyStartForcing hook). Must precede
   // RequestStartGame: that is what snapshots MAIN_ENABLE_CHEATS
   // (SetupNetSettings) and re-reads the local GXXE01.ini off disk (SyncCodes).
+  // A netplay battle is never a practice battle. Before PrepareForStart reads the saves.
+  XDNetplay::PracticeBattle::Cancel();
   XDNetplay::BattleCustomizer::PrepareForStart();
   XDNetplay::BattleCustomizer::BeginLiveStyleForStart();
 

@@ -90,6 +90,12 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
     private var timerTurnSeconds by mutableStateOf(60)
     private var timerGameMinutes by mutableStateOf(20)
 
+    // The practice bot (native Main/XDNetplay/Practice* keys): its name, trainer model and team,
+    // "" for a random sample team. Read by shared core when a practice battle boots.
+    private var practiceName by mutableStateOf(PRACTICE_DEFAULT_NAME)
+    private var practiceModelId by mutableStateOf(PRACTICE_DEFAULT_MODEL)
+    private var practiceTeam by mutableStateOf("")
+
     /** True from the moment "Search for Match" is tapped until it joins, hosts or gives up. */
     private var searching by mutableStateOf(false)
 
@@ -328,6 +334,16 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
                     onTeamEditor = { TeamEditorActivity.launch(this) },
                     onUseTeam = { TeamEditorActivity.launch(this, it) },
                     onPlayXd = { bootXd() },
+                    onPracticeBattle = { bootPractice() },
+                    practiceName = practiceName,
+                    practiceModelId = practiceModelId,
+                    practiceTeam = practiceTeam,
+                    onPracticeOpponentChanged = { name, modelId, team ->
+                        setPracticeOpponent(name, modelId, team)
+                    },
+                    onResetPracticeOpponent = {
+                        setPracticeOpponent(PRACTICE_DEFAULT_NAME, PRACTICE_DEFAULT_MODEL, "")
+                    },
                     modelOptions = modelOptions,
                     musicOptions = musicOptions,
                     venueOptions = venueOptions,
@@ -385,6 +401,8 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
                         SettingsActivity.launch(this, MenuTag.SETTINGS)
                     },
                     onOpenDolphin = {
+                        // Nothing booted from there is a practice battle.
+                        BattleStyleBridge.cancelPractice()
                         startActivity(Intent(this, MainActivity::class.java))
                     },
                     onShareDetectLog = { shareDetectLog() },
@@ -476,9 +494,7 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
             // a parked connect screen means the roll missed, and re-entering is
             // the retry. Shown only here on the launcher -- in-game text can't
             // tell a parked entry from innocent menu idling, so it was removed.
-            statusMessage =
-                "Tip: a GBA links within seconds of entering the connect screen. " +
-                "If ~20s pass with nothing, press B and re-enter - each entry is a fresh try."
+            statusMessage = LINK_TIP
             // Netplay hosting writes the Battle Style block in nativeStartGame;
             // a solo boot has to do it here or picks silently apply to nothing.
             BattleStyleBridge.prepareForBoot()
@@ -486,6 +502,44 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
         } else {
             statusMessage = "Pokémon XD not found — choose the folder with your ISO first."
         }
+    }
+
+    /**
+     * Boots XD as an offline practice battle: the bot plays GBA 2 with a save of its own. Shared
+     * core picks its team and sets this boot's ports; its refusal is shown and nothing boots.
+     */
+    private fun bootPractice() {
+        if (NetplayManager.activeSession?.isClosed == false) {
+            statusMessage = "A netplay room is open. Close it to practice."
+            return
+        }
+        val xd = GameFileCacheManager.getGameFileByGameId(XD_GAME_ID)
+        if (xd == null) {
+            statusMessage = "Pokémon XD not found. Choose the folder with your ISO first."
+            return
+        }
+        // Both GBAs need the Emerald ROM, and the saved ports must be the solo ones.
+        if (!ensureGbaConfig()) {
+            statusMessage = "Choose your Emerald ROM in set-up first."
+            return
+        }
+        val refusal = BattleStyleBridge.preparePracticeBoot()
+        if (refusal != null) {
+            statusMessage = refusal
+            return
+        }
+        statusMessage = LINK_TIP
+        EmulationActivity.launch(this, xd.getPath(), false)
+    }
+
+    private fun setPracticeOpponent(name: String, modelId: Int, team: String) {
+        practiceName = name
+        practiceModelId = modelId
+        practiceTeam = team
+        StringSetting.MAIN_XD_PRACTICE_NAME.setString(NativeConfig.LAYER_BASE, name)
+        IntSetting.MAIN_XD_PRACTICE_MODEL.setInt(NativeConfig.LAYER_BASE, modelId)
+        StringSetting.MAIN_XD_PRACTICE_TEAM.setString(NativeConfig.LAYER_BASE, team)
+        NativeConfig.save(NativeConfig.LAYER_BASE)
     }
 
     /**
@@ -584,6 +638,8 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
         super.onResume()
         if (DirectoryInitialization.areDolphinDirectoriesReady()) {
             initialized = true
+            // A practice boot the player backed out of must not carry into another boot.
+            BattleStyleBridge.cancelPractice()
             refreshChecks()
         }
     }
@@ -636,6 +692,9 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
         timerEnabled = BooleanSetting.MAIN_XD_TIMER_ENABLED.boolean
         timerTurnSeconds = IntSetting.MAIN_XD_TIMER_TURN_SECONDS.int
         timerGameMinutes = IntSetting.MAIN_XD_TIMER_GAME_MINUTES.int
+        practiceName = StringSetting.MAIN_XD_PRACTICE_NAME.string
+        practiceModelId = IntSetting.MAIN_XD_PRACTICE_MODEL.int
+        practiceTeam = StringSetting.MAIN_XD_PRACTICE_TEAM.string
         migrateContentPaths()
         emeraldRomSet = ensureGbaConfig()
         xdGameFound = GameFileCacheManager.getGameFileByGameId(XD_GAME_ID) != null
@@ -899,6 +958,14 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
     companion object {
         const val XD_GAME_ID = "GXXE01"
         const val OFFICIAL_GBA_BIOS_SHA1 = "300c20df6731a33952ded8c436f7f186d25d3492"
+
+        // Same as shared core's PracticeBattle::DEFAULT_NAME and DEFAULT_MODEL (Robo Groudon).
+        const val PRACTICE_DEFAULT_NAME = "CHOBOT"
+        const val PRACTICE_DEFAULT_MODEL = 0x2A
+
+        private const val LINK_TIP =
+            "Tip: a GBA links within seconds of entering the connect screen. " +
+                "If ~20s pass with nothing, press B and re-enter - each entry is a fresh try."
 
         @JvmStatic
         fun launch(context: Context) {

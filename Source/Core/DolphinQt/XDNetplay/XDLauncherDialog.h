@@ -122,6 +122,10 @@ private:
   void OnRestoreDefaultSave(int device);
 
   void OnBootSolo();
+  void OnBootPractice();
+  void OnChangePracticeOpponent();
+  void RefreshPracticeRow();
+  void RestoreMultiPort();
   void OnHost();
   void OnJoin();
   void OnSearchForMatch();
@@ -140,6 +144,10 @@ private:
   TeamsPage* m_teams_page;
   OrreStyle::MenuRow* m_teams_row;
   OrreStyle::MenuRow* m_settings_row;
+  OrreStyle::MenuRow* m_practice_row;
+  QPushButton* m_practice_opponent_button;
+  // A practice battle took SI port 1 from a solo Multi set-up; put back when the game ends.
+  bool m_restore_multi_port = false;
   OrreStyle::TeamStage* m_stage;
   QLabel* m_team_name;
   QLabel* m_team_verdict;

@@ -30,6 +30,7 @@
 #include "Core/HW/GBACore.h"
 #include "Core/HW/GBADetectLog.h"
 #include "Core/HW/XDBattleRecorder.h"
+#include "Core/XDPractice/PracticeMode.h"
 #endif
 
 #include "Common/IOFile.h"
@@ -1350,6 +1351,8 @@ static std::optional<EmeraldSave> ReadSaveFile(const std::string& path)
 // then the other socket's), or "" when no ROM is set up.
 static std::string SocketSavePath(int device)
 {
+  if (XDPracticeMode::IsBot(device))
+    return XDPracticeMode::GetSavePath();
   std::string rom = Config::Get(Config::MAIN_GBA_ROM_PATHS[device]);
   if (rom.empty() || !File::Exists(rom))
     rom = Config::Get(Config::MAIN_GBA_ROM_PATHS[device == 1 ? 2 : 1]);
@@ -1893,6 +1896,9 @@ void PrepareForStart(StartKind kind, const SeatLooks* looks)
 
 void EndSession()
 {
+#ifdef HAS_LIBMGBA
+  XDPracticeMode::Disarm();
+#endif
   std::optional<bool> cheats_before;
   {
     std::lock_guard lock(s_mutex);

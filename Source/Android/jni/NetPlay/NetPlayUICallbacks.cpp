@@ -17,6 +17,7 @@
 #include "UICommon/XDNetplay/BattleCustomizer.h"
 #include "UICommon/XDNetplay/DisposableSave.h"
 #include "UICommon/XDNetplay/MultiStart.h"
+#include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/TeamInjector.h"
 #include "jni/AndroidCommon/AndroidCommon.h"
 #include "jni/AndroidCommon/IDCache.h"
@@ -110,6 +111,8 @@ void NetPlayUICallbacks::BootGame(const std::string& filename,
 {
   m_got_stop_request = false;
   m_game_core_seen.store(false);
+  // A netplay battle is never a practice battle (joiners come through here too).
+  XDNetplay::PracticeBattle::Cancel();
 
   WithSession([&](JNIEnv* env, jobject session) {
     env->CallVoidMethod(session, IDCache::GetNetplayOnBootGame(), ToJString(env, filename),

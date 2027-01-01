@@ -255,6 +255,10 @@ extern const Info<int> MAIN_XD_STYLE_VENUE;
 // when the user picks, so an explicit Free is kept. The HOST's value governs a
 // room; a joiner's own value only drives local notes. Unknown values behave as
 // Free, never clamped.
+// The practice bot: its name, trainer model and team (a sample or saved team; "" = a random sample).
+extern const Info<std::string> MAIN_XD_PRACTICE_NAME;
+extern const Info<int> MAIN_XD_PRACTICE_MODEL;
+extern const Info<std::string> MAIN_XD_PRACTICE_TEAM;
 extern const Info<int> MAIN_XD_FORMAT;
 // Shows the Multi format (four players, XD's "GBA + GBA VS GBA + GBA") in the format lists.
 // On by default and labeled experimental in the lists; False hides it.

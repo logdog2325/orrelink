@@ -755,6 +755,15 @@ if(USE_MGBA)
     HW/GBADetectLog.cpp
     HW/GBADetectLog.h
     HW/XDBattleRecorder.cpp
+    XDPractice/PracticeBot.cpp
+    XDPractice/PracticeBot.h
+    XDPractice/PracticeBotData.inc
+    XDPractice/PracticeHumanData.inc
+    XDPractice/PracticeMode.cpp
+    XDPractice/PracticeMode.h
+    XDPractice/PracticeSession.cpp
+    XDPractice/PracticeSession.h
+    XDPractice/PracticeSpecies.inc
     HW/XDBattleRecorder.h
     HW/GBAMoveNames.h
     HW/SI/SI_DeviceGBAEmu.cpp

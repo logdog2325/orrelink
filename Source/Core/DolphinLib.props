@@ -502,6 +502,9 @@
     <ClInclude Include="Core\WC24PatchEngine.h" />
     <ClInclude Include="Core\WiiRoot.h" />
     <ClInclude Include="Core\WiiUtils.h" />
+    <ClInclude Include="Core\XDPractice\PracticeBot.h" />
+    <ClInclude Include="Core\XDPractice\PracticeMode.h" />
+    <ClInclude Include="Core\XDPractice\PracticeSession.h" />
     <ClInclude Include="Core\XDNetplay\PbrWiimmfi.h" />
     <ClInclude Include="Core\XDNetplay\PbrWiimmfiData.h" />
     <ClInclude Include="DiscIO\Blob.h" />
@@ -614,6 +617,7 @@
     <ClInclude Include="UICommon\XDNetplay\MultiStart.h" />
     <ClInclude Include="UICommon\XDNetplay\PartyBundle.h" />
     <ClInclude Include="UICommon\XDNetplay\SaveImport.h" />
+    <ClInclude Include="UICommon\XDNetplay\PracticeBattle.h" />
     <ClInclude Include="UICommon\XDNetplay\SampleTeams.h" />
     <ClInclude Include="UICommon\XDNetplay\ShowdownParser.h" />
     <ClInclude Include="UICommon\XDNetplay\TeamInjector.h" />
@@ -1237,6 +1241,9 @@
     <ClCompile Include="Core\USBUtils.cpp" />
     <ClCompile Include="Core\WiiRoot.cpp" />
     <ClCompile Include="Core\WiiUtils.cpp" />
+    <ClCompile Include="Core\XDPractice\PracticeBot.cpp" />
+    <ClCompile Include="Core\XDPractice\PracticeMode.cpp" />
+    <ClCompile Include="Core\XDPractice\PracticeSession.cpp" />
     <ClCompile Include="Core\WC24PatchEngine.cpp" />
     <ClCompile Include="Core\XDNetplay\PbrWiimmfi.cpp" />
     <ClCompile Include="DiscIO\Blob.cpp" />
@@ -1341,6 +1348,7 @@
     <ClCompile Include="UICommon\XDNetplay\MultiStart.cpp" />
     <ClCompile Include="UICommon\XDNetplay\PartyBundle.cpp" />
     <ClCompile Include="UICommon\XDNetplay\SaveImport.cpp" />
+    <ClCompile Include="UICommon\XDNetplay\PracticeBattle.cpp" />
     <ClCompile Include="UICommon\XDNetplay\SampleTeams.cpp" />
     <ClCompile Include="UICommon\XDNetplay\ShowdownParser.cpp" />
     <ClCompile Include="UICommon\XDNetplay\TeamInjector.cpp" />

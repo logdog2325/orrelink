@@ -33,6 +33,7 @@
 #include "Core/NetPlayProto.h"
 #include "Core/PowerPC/MMU.h"
 #include "Core/System.h"
+#include "Core/XDPractice/PracticeMode.h"
 
 namespace SerialInterface
 {
@@ -93,7 +94,9 @@ CSIDevice_GBAEmu::CSIDevice_GBAEmu(Core::System& system, SIDevices device, int d
   GBADetectLog::LogEvent(m_device_number, start_tick, "gba-start", started ? "ok" : "failed");
   if (!started && NetPlay::IsNetPlayRunning())
     NetPlay::ReportGbaStartFailure(m_device_number);
-  m_gbahost = Host_CreateGBAHost(m_core);
+  // The bot's screen would show the player its team and choices.
+  if (!XDPracticeMode::IsBot(m_device_number))
+    m_gbahost = Host_CreateGBAHost(m_core);
   m_core->SetHost(m_gbahost);
   system.GetSerialInterface().ScheduleEvent(m_device_number,
                                             GetSyncInterval(system.GetSystemTimers()));
@@ -799,7 +802,11 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
       GBADetectLog::TraceLink(m_device_number, m_timestamp_sent, '>', buffer, request_length);
     // Battle records: which four Pokemon each side brought (read only).
     if (m_last_cmd == EBufferCommands::CMD_WRITE_GBA && request_length >= 5)
+    {
       XDBattleRecorder::OnLinkWrite(m_device_number, buffer + 1);
+      if (XDPracticeMode::IsBot(m_device_number))
+        XDPracticeMode::OnLinkWrite(m_system, buffer + 1);
+    }
     const u8 cmd_class = probing ? 1u : (data_cmd_now ? 2u : 0u);
     const bool class_changed = cmd_class != m_diag_prev_cmd_class;
     m_diag_prev_cmd_class = cmd_class;
@@ -869,6 +876,12 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
   {
     m_next_action = NextAction::SendCommand;
     const auto response_length = m_core->GetJoybusResponse(buffer);
+    // A practice battle: the bot's own choice in place of what its GBA was tapped to.
+    if (m_last_cmd == EBufferCommands::CMD_READ_GBA && response_length >= 4 &&
+        XDPracticeMode::IsBot(m_device_number))
+    {
+      XDPracticeMode::OnLinkRead(m_system, buffer);
+    }
     if (response_length > 0 &&
         (m_last_cmd == EBufferCommands::CMD_READ_GBA ||
          m_last_cmd == EBufferCommands::CMD_WRITE_GBA) &&
@@ -1008,7 +1021,10 @@ DataResponse CSIDevice_GBAEmu::GetData(u32& hi, u32& low)
   GCPadStatus pad_status{};
   if (!NetPlay::IsNetPlayRunning())
   {
-    pad_status = Pad::GetGBAStatus(m_device_number);
+    if (XDPracticeMode::IsBot(m_device_number))
+      pad_status.button = XDPracticeMode::GetButtons(m_system, m_battle_locked);
+    else
+      pad_status = Pad::GetGBAStatus(m_device_number);
   }
   SerialInterface::CSIDevice_GCController::HandleMoviePadStatus(m_system.GetMovie(),
                                                                 m_device_number, &pad_status);

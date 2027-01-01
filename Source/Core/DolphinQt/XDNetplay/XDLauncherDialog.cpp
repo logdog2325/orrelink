@@ -59,6 +59,7 @@
 #include "Core/HW/GBACore.h"
 
 #include "Core/HW/GBAPad.h"
+#include "Core/HW/SI/SI_Device.h"
 #include "DolphinQt/Config/Mapping/MappingWindow.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
@@ -80,6 +81,7 @@
 #include "UICommon/XDNetplay/DisposableSave.h"
 #include "UICommon/XDNetplay/FormatRules.h"
 #include "UICommon/XDNetplay/Gen3Save.h"
+#include "UICommon/XDNetplay/PracticeBattle.h"
 #include "UICommon/XDNetplay/SampleTeams.h"
 #include "UICommon/XDNetplay/SaveImport.h"
 #include "UICommon/XDNetplay/Version.h"
@@ -220,8 +222,17 @@ bool VsSaveInstalled()
   return File::Exists(File::GetUserPath(D_GCUSER_IDX) + "USA/Card A/01-GXXE-PokemonXD.gci");
 }
 
+// For every boot that is not a practice battle. A practice battle that is running is left alone:
+// the netplay buttons get here before the main window refuses them.
+void CancelPractice()
+{
+  if (Core::IsUninitialized(Core::System::GetInstance()))
+    XDNetplay::PracticeBattle::Cancel();
+}
+
 void PrepareNetplayConfig()
 {
+  CancelPractice();
   XDNetplay::EnsureGbaConfig();
   Config::SetBaseOrCurrent(Config::NETPLAY_TRAVERSAL_CHOICE, "traversal");
   if (Config::Get(Config::NETPLAY_NICKNAME).empty())
@@ -381,6 +392,14 @@ QWidget* XDLauncherDialog::CreateHomePage()
   m_match_status = OrreStyle::MakeNote(QString());
   m_match_status->hide();
 
+  m_practice_row = new MenuRow(tr("Practice battle"));
+  m_practice_row->setToolTip(tr("Plays Pokémon XD offline against a bot on the second GBA. "
+                                "The bot has its own save, so yours are not changed."));
+  m_practice_opponent_button = new NonDefaultQPushButton(tr("Change opponent..."));
+  m_practice_opponent_button->setToolTip(tr("The bot's name, trainer and team."));
+  m_practice_row->SetControl(m_practice_opponent_button);
+  RefreshPracticeRow();
+
   m_teams_row = new MenuRow(
       tr("Teams"), tr("Your teams and %1 sample teams").arg(XDNetplay::GetSampleTeams().size()));
   m_settings_row =
@@ -392,7 +411,8 @@ QWidget* XDLauncherDialog::CreateHomePage()
   left_layout->setContentsMargins(0, 0, 0, 0);
   left_layout->setSpacing(OrreStyle::Px(7));
   for (QWidget* row : std::initializer_list<QWidget*>{host, join, search, m_match_status,
-                                                      m_teams_row, m_settings_row})
+                                                      m_practice_row, m_teams_row,
+                                                      m_settings_row})
   {
     left_layout->addWidget(row);
   }
@@ -1008,6 +1028,14 @@ void XDLauncherDialog::ConnectWidgets()
           [this] { OnRestoreDefaultSave(2); });
 
   connect(m_boot_button, &QPushButton::clicked, this, &XDLauncherDialog::OnBootSolo);
+  connect(m_practice_row, &QPushButton::clicked, this, &XDLauncherDialog::OnBootPractice);
+  connect(m_practice_opponent_button, &QPushButton::clicked, this,
+          &XDLauncherDialog::OnChangePracticeOpponent);
+  connect(&Settings::Instance(), &Settings::EmulationStateChanged, this,
+          [this](Core::State state) {
+            if (state == Core::State::Uninitialized)
+              RestoreMultiPort();
+          });
   connect(m_search_button, &QPushButton::clicked, this, &XDLauncherDialog::OnSearchForMatch);
   connect(m_host_button, &QPushButton::clicked, this, &XDLauncherDialog::OnHost);
   connect(m_join_button, &QPushButton::clicked, this, &XDLauncherDialog::OnJoin);
@@ -1030,6 +1058,7 @@ void XDLauncherDialog::ConnectWidgets()
              "Add it with \"Choose BIOS...\" first."));
       return;
     }
+    CancelPractice();
     emit BrowsePublic();
   });
 
@@ -1581,6 +1610,7 @@ void XDLauncherDialog::OnBootSolo()
   // A solo multi battle only when SI port 1 is the XD Multi device and the format is Multi; every
   // other solo boot resets port 1 to a controller and generates a 1v1 block.
   const bool multi_solo = XDNetplay::IsSoloMultiLaunch();
+  XDNetplay::PracticeBattle::Cancel();
   XDNetplay::EnsureGbaConfig(multi_solo);
   // Battle Style applies to solo boots too -- the generator was originally
   // wired only into the netplay host path, and the first field test ran solo,
@@ -1589,6 +1619,202 @@ void XDLauncherDialog::OnBootSolo()
       multi_solo ? XDNetplay::BattleCustomizer::StartKind::Multi :
                    XDNetplay::BattleCustomizer::StartKind::OneVsOne);
   emit BootXD(QString::fromStdString(game->GetFilePath()));
+}
+
+void XDLauncherDialog::RefreshPracticeRow()
+{
+  const std::string name = XDNetplay::EmeraldSave::SanitizeTrainerName(
+      Config::Get(Config::MAIN_XD_PRACTICE_NAME));
+  m_practice_row->SetDetail(tr("Offline against %1")
+                                .arg(QString::fromStdString(
+                                    name.empty() ? XDNetplay::PracticeBattle::DEFAULT_NAME : name)));
+}
+
+void XDLauncherDialog::RestoreMultiPort()
+{
+  if (!m_restore_multi_port)
+    return;
+  m_restore_multi_port = false;
+  Config::SetBaseOrCurrent(Config::GetInfoForSIDevice(0),
+                           SerialInterface::SIDEVICE_GC_GBA_XDMULTI);
+  Config::Save();
+}
+
+void XDLauncherDialog::OnBootPractice()
+{
+  // Same refusals as OnBootSolo, for the same reasons.
+  if (!Core::IsUninitialized(Core::System::GetInstance()))
+  {
+    ModalMessageBox::information(
+        this, tr("OrreLink"), tr("A game is running. Start a practice battle after it ends."));
+    return;
+  }
+  if (XDNetplay::BattleCustomizer::IsNetplaySessionActive() ||
+      Settings::Instance().GetNetPlayClient() || Settings::Instance().GetNetPlayServer())
+  {
+    ModalMessageBox::information(
+        this, tr("OrreLink"),
+        tr("A netplay room is open. Close it to start a practice battle."));
+    return;
+  }
+
+  const auto game = FindXdGame();
+  if (!game)
+  {
+    ModalMessageBox::warning(
+        this, tr("OrreLink"),
+        tr("Pokémon XD (USA) was not found in your game list. Add its folder first."));
+    return;
+  }
+
+  if (!XDNetplay::CheckOfficialBios(nullptr))
+  {
+    ModalMessageBox::warning(
+        this, tr("OrreLink"),
+        tr("The official GBA BIOS is required. XD cannot detect the GBA without it. "
+           "Add it with \"Choose BIOS...\" first."));
+    return;
+  }
+
+  // Practice is one against one: a controller on port 1, GBAs on ports 2 and 3, which is what a
+  // plain solo boot sets. A solo Multi set-up loses its port 1 device to that, so it is put back
+  // when the game ends.
+  const bool multi_solo = XDNetplay::IsSoloMultiLaunch();
+  XDNetplay::EnsureGbaConfig(false);
+  m_restore_multi_port = m_restore_multi_port || multi_solo;
+
+  std::string error;
+  if (!XDNetplay::PracticeBattle::Prepare(&error))
+  {
+    RestoreMultiPort();
+    ModalMessageBox::warning(this, tr("OrreLink"), QString::fromStdString(error));
+    return;
+  }
+  XDNetplay::BattleCustomizer::PrepareForStart(XDNetplay::BattleCustomizer::StartKind::OneVsOne);
+  emit BootXD(QString::fromStdString(game->GetFilePath()));
+  // The boot was refused or failed: the next boot is not a practice battle.
+  if (Core::IsUninitialized(Core::System::GetInstance()))
+  {
+    XDNetplay::PracticeBattle::Cancel();
+    RestoreMultiPort();
+  }
+}
+
+void XDLauncherDialog::OnChangePracticeOpponent()
+{
+  namespace PracticeBattle = XDNetplay::PracticeBattle;
+  namespace StyleCombo = XDNetplay::StyleCombo;
+
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Practice opponent"));
+
+  auto* name_edit = new QLineEdit;
+  name_edit->setMaxLength(static_cast<int>(XDNetplay::EmeraldSave::TRAINER_NAME_LEN));
+  name_edit->setPlaceholderText(QString::fromUtf8(PracticeBattle::DEFAULT_NAME));
+  name_edit->setToolTip(
+      tr("Up to 7 characters. Characters that the GBA games cannot show are dropped."));
+
+  auto* model_combo = new QComboBox;
+  model_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  model_combo->setMinimumContentsLength(16);
+  model_combo->setToolTip(tr("The trainer the bot appears as in battle."));
+  StyleCombo::Populate(model_combo, StyleCombo::Table::Model);
+  QLabel* const face = StyleCombo::MakeFacePreview(132);
+
+  // Item data is the team's name as the setting stores it; empty for a random one.
+  auto* team_combo = new QComboBox;
+  team_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  team_combo->setMinimumContentsLength(16);
+  team_combo->setToolTip(tr("Sample teams, then your saved teams. Random picks a sample team "
+                            "that the current format allows, anew for each battle."));
+  team_combo->addItem(tr("Random sample team"), QString());
+  team_combo->insertSeparator(team_combo->count());
+  for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams())
+  {
+    const QString team_name = QString::fromStdString(team.name);
+    team_combo->addItem(team_name, team_name);
+  }
+  bool first_saved = true;
+  for (const std::string& saved : XDNetplay::ListSavedTeams())
+  {
+    // A sample team of the same name would be the one that plays.
+    if (XDNetplay::FindSampleTeam(saved))
+      continue;
+    if (first_saved)
+      team_combo->insertSeparator(team_combo->count());
+    first_saved = false;
+    const QString team_name = QString::fromStdString(saved);
+    team_combo->addItem(team_name, team_name);
+  }
+
+  const std::string disc_path = [this] {
+    const auto game = FindXdGame();
+    return game ? game->GetFilePath() : std::string();
+  }();
+  const auto fill = [=](const std::string& bot_name, int model, const std::string& team) {
+    name_edit->setText(QString::fromStdString(bot_name));
+    StyleCombo::SelectId(model_combo, model);
+    StyleCombo::ShowFaces(model_combo, face, disc_path);
+    // A team that is gone shows as random, which is also what then plays.
+    const int index = team.empty() ? 0 : team_combo->findData(QString::fromStdString(team));
+    team_combo->setCurrentIndex(index > 0 ? index : 0);
+  };
+  fill(XDNetplay::EmeraldSave::SanitizeTrainerName(Config::Get(Config::MAIN_XD_PRACTICE_NAME)),
+       Config::Get(Config::MAIN_XD_PRACTICE_MODEL), Config::Get(Config::MAIN_XD_PRACTICE_TEAM));
+
+  auto* content = new QWidget;
+  auto* grid = new QGridLayout(content);
+  grid->setContentsMargins(0, 0, 0, 0);
+  grid->setVerticalSpacing(OrreStyle::Px(12));
+  grid->setHorizontalSpacing(OrreStyle::Px(16));
+  grid->setColumnStretch(1, 1);
+  int grid_row = 0;
+  const auto add_field = [&](const QString& label, QWidget* field) {
+    field->setAccessibleName(label);
+    grid->addWidget(new QLabel(label), grid_row, 0);
+    grid->addWidget(field, grid_row++, 1);
+  };
+  add_field(tr("Name"), name_edit);
+  add_field(tr("Trainer"), model_combo);
+  grid->addWidget(face, grid_row++, 1, Qt::AlignLeft);
+  add_field(tr("Team"), team_combo);
+  grid->setRowStretch(grid_row, 1);
+
+  auto* reset_button = new NonDefaultQPushButton(
+      tr("Reset to %1").arg(QString::fromUtf8(PracticeBattle::DEFAULT_NAME)));
+  reset_button->setToolTip(tr("Default name and trainer, and a random sample team. "
+                              "Kept only when you press Save."));
+  auto* cancel_button = new NonDefaultQPushButton(tr("Cancel"));
+  auto* save_button = new NonDefaultQPushButton(tr("Save"));
+  OrreStyle::MakePrimary(save_button);
+  connect(reset_button, &QPushButton::clicked, &dialog, [fill] {
+    fill(PracticeBattle::DEFAULT_NAME, PracticeBattle::DEFAULT_MODEL, std::string());
+  });
+  connect(cancel_button, &QPushButton::clicked, &dialog, &QDialog::reject);
+  connect(save_button, &QPushButton::clicked, &dialog, &QDialog::accept);
+  connect(name_edit, &QLineEdit::returnPressed, &dialog, &QDialog::accept);
+
+  auto* backdrop = new OrreStyle::Backdrop;
+  auto* backdrop_layout = new QVBoxLayout(backdrop);
+  backdrop_layout->setContentsMargins(0, 0, 0, 0);
+  backdrop_layout->addWidget(OrreStyle::MakePage(
+      tr("Practice opponent"), content, {reset_button, nullptr, cancel_button, save_button}));
+  auto* dialog_layout = new QVBoxLayout(&dialog);
+  dialog_layout->setContentsMargins(0, 0, 0, 0);
+  dialog_layout->addWidget(backdrop);
+
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+
+  const std::string bot_name =
+      XDNetplay::EmeraldSave::SanitizeTrainerName(name_edit->text().toStdString());
+  Config::SetBaseOrCurrent(Config::MAIN_XD_PRACTICE_NAME,
+                           bot_name.empty() ? std::string(PracticeBattle::DEFAULT_NAME) : bot_name);
+  Config::SetBaseOrCurrent(Config::MAIN_XD_PRACTICE_MODEL, model_combo->currentData().toInt());
+  Config::SetBaseOrCurrent(Config::MAIN_XD_PRACTICE_TEAM,
+                           team_combo->currentData().toString().toStdString());
+  Config::Save();
+  RefreshPracticeRow();
 }
 
 void XDLauncherDialog::OnHost()
