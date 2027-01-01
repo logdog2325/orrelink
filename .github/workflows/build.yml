@@ -60,10 +60,10 @@ jobs:
           # push did not expect, and the server rejects it as a stale lock. The branch is rebuilt
           # from scratch every run, so re-fetching and overwriting is always the right answer.
           for attempt in 1 2 3; do
-            if git push -f mine xd-netplay; then break; fi
+            if git push -f mine "xd-netplay:refs/heads/src-${GITHUB_REF_NAME}"; then break; fi
             if [ "$attempt" = 3 ]; then echo "::error::Could not publish xd-netplay."; exit 1; fi
             echo "push rejected (attempt $attempt), refetching"
-            git fetch mine xd-netplay || true
+            git fetch mine "src-${GITHUB_REF_NAME}" || true
             sleep 5
           done
           if [ -n "$TAG" ]; then git push -f mine "refs/tags/$TAG"; fi

@@ -1,0 +1,2981 @@
+From 16cdb0f9ba546b4c013fff67faa2ddf459d32802 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:06:28 -0800
+Subject: [PATCH 191/192] Netplay: compatibility id, byte-order safe messages,
+ patch check, GBA clock
+
+- NetPlay::COMPAT_ID ("orrelink-compat-1") replaces the git hash in the
+  handshake and the version in the room list. Older releases are still refused
+  in both directions.
+- Connect and StartGame share one field list for reading and writing
+  (NetPlayPackets). Floats travel as u32 bit patterns.
+- LocalCpuArch() knows ppc, and CPUCore::JITPPC = 6 is reserved.
+- Netplay GBAs run on a clock that starts from the host's time, the same on
+  every machine and in every time zone. Local play is unchanged.
+- OnFrame patches are compared before each start. A player with other patches
+  stops it with a message, a watcher only gets a warning.
+- [NetPlay] ExperimentalMixedDualCore, off by default, keeps dual core on in
+  mixed rooms.
+- Reference files and tests for all of the above.
+---
+ .../features/xdnetplay/NetPlayIndexBridge.kt  |   6 +-
+ .../xdnetplay/ui/FindBattlesActivity.kt       |   3 +-
+ .../xdnetplay/ui/FindBattlesScreen.kt         |   2 +-
+ .../jni/NetPlay/NetPlayIndexBridge.cpp        |  23 +-
+ Source/Core/Core/CMakeLists.txt               |   2 +
+ Source/Core/Core/Config/NetplaySettings.cpp   |   2 +
+ Source/Core/Core/Config/NetplaySettings.h     |   5 +
+ Source/Core/Core/HLE/HLE_XD.cpp               |  39 +-
+ Source/Core/Core/HLE/HLE_XD.h                 |   4 +
+ Source/Core/Core/HW/GBACore.cpp               |  46 +
+ Source/Core/Core/HW/GBACore.h                 |  18 +
+ Source/Core/Core/NetPlayClient.cpp            | 171 +---
+ Source/Core/Core/NetPlayClient.h              |   1 +
+ Source/Core/Core/NetPlayPackets.cpp           | 252 ++++++
+ Source/Core/Core/NetPlayPackets.h             |  58 ++
+ Source/Core/Core/NetPlayProto.h               |  36 +-
+ Source/Core/Core/NetPlayServer.cpp            | 225 ++---
+ Source/Core/Core/NetPlayServer.h              |  10 +
+ Source/Core/Core/PatchEngine.cpp              |  49 +-
+ Source/Core/Core/PatchEngine.h                |  15 +
+ Source/Core/Core/PowerPC/PowerPC.h            |   3 +
+ Source/Core/DolphinLib.props                  |   2 +
+ .../Core/DolphinQt/NetPlay/NetPlayBrowser.cpp |  10 +-
+ .../DolphinQt/XDNetplay/XDLauncherDialog.cpp  |  19 +-
+ Source/Core/UICommon/NetPlayIndex.cpp         |   4 +-
+ Source/UnitTests/Core/.gitattributes          |   1 +
+ Source/UnitTests/Core/CMakeLists.txt          |   3 +
+ Source/UnitTests/Core/NetPlayCompat/README.md |  21 +
+ .../UnitTests/Core/NetPlayCompat/bundle.bin   | Bin 0 -> 617 bytes
+ .../Core/NetPlayCompat/bundle_payload.txt     |   3 +
+ .../Core/NetPlayCompat/bundle_save.bin        | Bin 0 -> 131072 bytes
+ .../UnitTests/Core/NetPlayCompat/connect.bin  | Bin 0 -> 115 bytes
+ .../UnitTests/Core/NetPlayCompat/hashes.txt   |   5 +
+ .../Core/NetPlayCompat/party_save.bin         | Bin 0 -> 131072 bytes
+ .../Core/NetPlayCompat/startgame.bin          | Bin 0 -> 280 bytes
+ Source/UnitTests/Core/NetPlayCompat/team.txt  |  29 +
+ .../Core/NetPlayCompat/team_payload.txt       |  33 +
+ .../UnitTests/Core/NetPlayCompat/template.bin | Bin 0 -> 131072 bytes
+ Source/UnitTests/Core/NetPlayCompatTest.cpp   | 850 ++++++++++++++++++
+ Source/UnitTests/UnitTests.vcxproj            |   1 +
+ 40 files changed, 1641 insertions(+), 310 deletions(-)
+ create mode 100644 Source/Core/Core/NetPlayPackets.cpp
+ create mode 100644 Source/Core/Core/NetPlayPackets.h
+ create mode 100644 Source/UnitTests/Core/.gitattributes
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/README.md
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/bundle.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/bundle_payload.txt
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/bundle_save.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/connect.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/hashes.txt
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/party_save.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/startgame.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/team.txt
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/team_payload.txt
+ create mode 100644 Source/UnitTests/Core/NetPlayCompat/template.bin
+ create mode 100644 Source/UnitTests/Core/NetPlayCompatTest.cpp
+
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/NetPlayIndexBridge.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/NetPlayIndexBridge.kt
+index c034ef25dc..d093b78cfc 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/NetPlayIndexBridge.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/NetPlayIndexBridge.kt
+@@ -8,8 +8,8 @@ package org.dolphinemu.dolphinemu.features.xdnetplay
+  *
+  * All list calls are blocking HTTP; call them from Dispatchers.IO only.
+  *
+- * Only sessions whose published version equals this build's version string
+- * (Common::GetScmDescStr) are ever returned — anything else is unjoinable anyway.
++ * Only sessions whose published version equals this build's compatibility id
++ * (NetPlay::COMPAT_ID) are ever returned — anything else is unjoinable anyway.
+  */
+ object NetPlayIndexBridge {
+ 
+@@ -35,7 +35,7 @@ object NetPlayIndexBridge {
+     val lastError: String
+         get() = nativeGetLastError()
+ 
+-    /** This build's version string as the index stores it (Common::GetScmDescStr). */
++    /** This build's compatibility id, the index's version field (NetPlay::COMPAT_ID). Not for display. */
+     val localVersion: String
+         get() = nativeGetScmVersion()
+ 
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesActivity.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesActivity.kt
+index 452df2e60d..f34fcabd3d 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesActivity.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesActivity.kt
+@@ -28,6 +28,7 @@ import org.dolphinemu.dolphinemu.features.settings.model.StringSetting
+ import org.dolphinemu.dolphinemu.features.xdnetplay.LobbySession
+ import org.dolphinemu.dolphinemu.features.xdnetplay.NetPlayIndexBridge
+ import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
++import org.dolphinemu.dolphinemu.features.xdnetplay.UpdateCheckBridge
+ import org.dolphinemu.dolphinemu.features.xdnetplay.XdMatchmaker
+ import org.dolphinemu.dolphinemu.services.GameFileCacheManager
+ import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
+@@ -229,7 +230,7 @@ class FindBattlesActivity : AppCompatActivity(), ThemeProvider {
+                 NativeConfig.LAYER_ACTIVE, FILE, SECTION, KEY_INDEX_PASSWORD, ""
+             ),
+             regions = NetPlayIndexBridge.regions(),
+-            buildVersion = NetPlayIndexBridge.localVersion
++            buildVersion = UpdateCheckBridge.localVersion
+         )
+     }
+ 
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesScreen.kt
+index 875948a40a..05a306d947 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesScreen.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/FindBattlesScreen.kt
+@@ -260,7 +260,7 @@ fun FindBattlesScreen(
+ 
+             if (state.buildVersion.isNotEmpty()) {
+                 Text(
+-                    text = "Only battles hosted on build ${state.buildVersion} are shown.",
++                    text = "OrreLink ${state.buildVersion}. Only compatible rooms are shown.",
+                     color = XDColors.TextDim,
+                     fontSize = 10.sp
+                 )
+diff --git a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+index 5ecf72c94f..7cf2f2a3e7 100644
+--- a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
++++ b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+@@ -28,12 +28,11 @@
+ //   [4] game  [5] version  [6] player_count  [7] port
+ //   [8] has_password ("1"/"0")  [9] in_game ("1"/"0")
+ //
+-// Version semantics: NetPlayIndex::Add() publishes version=Common::GetScmDescStr()
+-// (the scmdesc/"git describe" string of the build), and the desktop browser both
+-// sends it as the server-side "version" filter and greys out rows whose version
+-// differs from the local GetScmDescStr(). We do the same: the filter is always
+-// sent, and any stragglers the server returns anyway are dropped client-side, so
+-// only sessions hosted by the exact same fork build are ever surfaced.
++// Version semantics: NetPlayIndex::Add() publishes version=NetPlay::COMPAT_ID, and
++// the desktop browser both sends it as the server-side "version" filter and greys
++// out rows with any other version. We do the same: the filter is always sent, and
++// any stragglers the server returns anyway are dropped client-side, so only rooms
++// this build can join are ever surfaced.
+ 
+ #include <jni.h>
+ 
+@@ -46,13 +45,13 @@
+ #include <vector>
+ 
+ #include "Common/Config/Config.h"
+-#include "Common/Version.h"
+ #include "Core/Config/MainSettings.h"
+ #include "Core/Core.h"
+ #ifdef HAS_LIBMGBA
+ #include "Core/HW/GBADetectLog.h"
+ #endif
+ #include "Core/HW/SI/SI_Device.h"
++#include "Core/NetPlayProto.h"
+ #include "Core/System.h"
+ #include "UICommon/NetPlayIndex.h"
+ #include "UICommon/XDNetplay/BattleCustomizer.h"
+@@ -160,9 +159,9 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeListS
+   if (!game_id.empty())
+     filters["game"] = game_id;
+ 
+-  // Only sessions from the same build are joinable; mirror the desktop browser's
++  // Only sessions with the same compatibility id are joinable; mirror the desktop browser's
+   // "Hide Incompatible Sessions" behaviour, permanently enabled.
+-  filters["version"] = Common::GetScmDescStr();
++  filters["version"] = NetPlay::COMPAT_ID;
+ 
+   NetPlayIndex client;
+   auto sessions = client.List(filters);
+@@ -177,7 +176,7 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeListS
+   compatible.reserve(sessions->size());
+   for (auto& session : *sessions)
+   {
+-    if (session.version == Common::GetScmDescStr())
++    if (session.version == NetPlay::COMPAT_ID)
+       compatible.push_back(std::move(session));
+   }
+ 
+@@ -226,12 +225,12 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeGetLa
+   return ToJString(env, GetLastError());
+ }
+ 
+-// The version string the index stores for this build (Common::GetScmDescStr()).
++// The version string the index stores for this build (NetPlay::COMPAT_ID).
+ JNIEXPORT jstring JNICALL
+ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeGetScmVersion(
+     JNIEnv* env, jobject)
+ {
+-  return ToJString(env, Common::GetScmDescStr());
++  return ToJString(env, NetPlay::COMPAT_ID);
+ }
+ 
+ // A lobby "password" does not gate the netplay server itself; it merely XOR-encrypts
+diff --git a/Source/Core/Core/CMakeLists.txt b/Source/Core/Core/CMakeLists.txt
+index 3c3826e566..3922e2d737 100644
+--- a/Source/Core/Core/CMakeLists.txt
++++ b/Source/Core/Core/CMakeLists.txt
+@@ -509,6 +509,8 @@ add_library(core
+   NetPlayClient.h
+   NetPlayCommon.cpp
+   NetPlayCommon.h
++  NetPlayPackets.cpp
++  NetPlayPackets.h
+   NetPlayServer.cpp
+   NetPlayServer.h
+   NetworkCaptureLogger.cpp
+diff --git a/Source/Core/Core/Config/NetplaySettings.cpp b/Source/Core/Core/Config/NetplaySettings.cpp
+index 4ad6bf5f63..edd65a172e 100644
+--- a/Source/Core/Core/Config/NetplaySettings.cpp
++++ b/Source/Core/Core/Config/NetplaySettings.cpp
+@@ -62,5 +62,7 @@ const Info<bool> NETPLAY_GOLF_MODE_OVERLAY{{System::Main, "NetPlay", "GolfModeOv
+ const Info<bool> NETPLAY_HIDE_REMOTE_GBAS{{System::Main, "NetPlay", "HideRemoteGBAs"}, false};
+ const Info<bool> NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH{
+     {System::Main, "NetPlay", "ForceCommonCoreOnMixedArch"}, false};
++const Info<bool> NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE{
++    {System::Main, "NetPlay", "ExperimentalMixedDualCore"}, false};
+ 
+ }  // namespace Config
+diff --git a/Source/Core/Core/Config/NetplaySettings.h b/Source/Core/Core/Config/NetplaySettings.h
+index 71c344d888..5ee649f4fa 100644
+--- a/Source/Core/Core/Config/NetplaySettings.h
++++ b/Source/Core/Core/Config/NetplaySettings.h
+@@ -58,5 +58,10 @@ extern const Info<bool> NETPLAY_HIDE_REMOTE_GBAS;
+ // the HLE deterministic clock (Core/HLE/HLE_XD.cpp) instead. Same-arch rooms are never
+ // touched.
+ extern const Info<bool> NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH;
++// OrreLink EXPERIMENT, host side, INI only: keep the host's dual core setting in a mixed Pokemon XD
++// room instead of forcing single core. Netplay always runs dual core with the deterministic GPU
++// thread, and cpu_thread is host-synced, so every machine uses the same mode. Never applies to a
++// Multi battle. See KeepDualCoreInMixedRoom in NetPlayServer.cpp for the video settings it needs.
++extern const Info<bool> NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE;
+ 
+ }  // namespace Config
+diff --git a/Source/Core/Core/HLE/HLE_XD.cpp b/Source/Core/Core/HLE/HLE_XD.cpp
+index fd34ae490f..8246a26446 100644
+--- a/Source/Core/Core/HLE/HLE_XD.cpp
++++ b/Source/Core/Core/HLE/HLE_XD.cpp
+@@ -4,7 +4,9 @@
+ 
+ #include <algorithm>
+ #include <array>
++#include <cstring>
+ #include <optional>
++#include <span>
+ 
+ #include "Common/CommonTypes.h"
+ #include "Common/Config/Config.h"
+@@ -492,12 +494,19 @@ std::optional<u32> ContextBaseFromCell(u32 cell)
+   return std::nullopt;
+ }
+ 
+-size_t AppendEmu(const Memory::MemoryManager& memory, u8* dst, size_t at, u32 addr, u32 len)
++size_t AppendEmu(std::span<const u8> mem1, u8* dst, size_t at, u32 addr, u32 len)
+ {
+-  memory.CopyFromEmu(dst + at, addr, len);
++  std::memcpy(dst + at, mem1.data() + (addr & 0x3FFFFFFF), len);
+   return at + len;
+ }
+ 
++// Emulated RAM holds the GameCube's own big-endian bytes on every host.
++u32 ReadEmu32(std::span<const u8> mem1, u32 addr)
++{
++  const u8* p = mem1.data() + (addr & 0x3FFFFFFF);
++  return (u32{p[0]} << 24) | (u32{p[1]} << 16) | (u32{p[2]} << 8) | u32{p[3]};
++}
++
+ // FNV-1a over a u32, byte by byte in a fixed order (no type punning).
+ u32 MixWord(u32 h, u32 v)
+ {
+@@ -511,21 +520,27 @@ u32 MixWord(u32 h, u32 v)
+ }  // namespace
+ 
+ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory)
++{
++  return ComputeXdDigest(memory.GetSpanForAddress(0x80000000));
++}
++
++XdDigest ComputeXdDigest(std::span<const u8> mem1)
+ {
+   XdDigest d;
+-  if (memory.Read_U32(0x80000000) != XD_DISC_ID_GXXE)
++  // Every range below lies inside a retail console's 24 MB.
++  if (mem1.size() < Memory::MEM1_SIZE_RETAIL || ReadEmu32(mem1, 0x80000000) != XD_DISC_ID_GXXE)
+     return d;
+   d.is_xd = true;
+-  d.seed = memory.Read_U32(XD_RNG_SEED);
+-  d.jb = memory.Read_U32(XD_JOYBOOT_LCG);
+-  d.flags = memory.Read_U32(XD_BATTLE_FLAGS);
+-  d.ctx = memory.Read_U32(XD_CTX_PTR);
++  d.seed = ReadEmu32(mem1, XD_RNG_SEED);
++  d.jb = ReadEmu32(mem1, XD_JOYBOOT_LCG);
++  d.flags = ReadEmu32(mem1, XD_BATTLE_FLAGS);
++  d.ctx = ReadEmu32(mem1, XD_CTX_PTR);
+ 
+   // 2 x (6 x 0x50 + 2 x 0x40) = 1216 bytes is the largest range set.
+   std::array<u8, 2048> buf{};
+   size_t n = 0;
+   for (const XdRange& r : XD_CRC_A)
+-    n = AppendEmu(memory, buf.data(), n, r.addr, r.len);
++    n = AppendEmu(mem1, buf.data(), n, r.addr, r.len);
+   d.crc_a = Common::ComputeCRC32(buf.data(), n);
+ 
+   if (const std::optional<u32> base = ContextBaseFromCell(d.ctx))
+@@ -537,18 +552,18 @@ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory)
+       for (u32 i = 0; i < 6; i++)
+       {
+         const u32 record = trainer + XD_PARTY_OFF + i * XD_PARTY_STRIDE + 4;
+-        n = AppendEmu(memory, buf.data(), n, record, 0x30);
+-        n = AppendEmu(memory, buf.data(), n, record + 0x80, 0x20);
++        n = AppendEmu(mem1, buf.data(), n, record, 0x30);
++        n = AppendEmu(mem1, buf.data(), n, record + 0x80, 0x20);
+       }
+       for (u32 sl = 0; sl < 2; sl++)
+-        n = AppendEmu(memory, buf.data(), n, trainer + XD_SLOT_OFF + sl * XD_SLOT_STRIDE, 0x40);
++        n = AppendEmu(mem1, buf.data(), n, trainer + XD_SLOT_OFF + sl * XD_SLOT_STRIDE, 0x40);
+     }
+     d.crc_b = Common::ComputeCRC32(buf.data(), n);
+   }
+ 
+   n = 0;
+   for (const XdRange& r : XD_CRC_C)
+-    n = AppendEmu(memory, buf.data(), n, r.addr, r.len);
++    n = AppendEmu(mem1, buf.data(), n, r.addr, r.len);
+   d.crc_c = Common::ComputeCRC32(buf.data(), n);
+   return d;
+ }
+diff --git a/Source/Core/Core/HLE/HLE_XD.h b/Source/Core/Core/HLE/HLE_XD.h
+index 08c63d9aab..a1e03a8d2c 100644
+--- a/Source/Core/Core/HLE/HLE_XD.h
++++ b/Source/Core/Core/HLE/HLE_XD.h
+@@ -2,6 +2,8 @@
+ 
+ #pragma once
+ 
++#include <span>
++
+ #include "Common/CommonTypes.h"
+ 
+ namespace Core
+@@ -77,6 +79,8 @@ struct XdDigest
+   u32 crc_c = 0;  // GBA driver state, link state, battle mode, format ruleset entry
+ };
+ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory);
++// The same over a MEM1 image, which starts at 0x80000000.
++XdDigest ComputeXdDigest(std::span<const u8> mem1);
+ // One word over every XdDigest field, for the netplay state check.
+ u32 XdDigestHash(const XdDigest& digest);
+ }  // namespace HLE_XD
+diff --git a/Source/Core/Core/HW/GBACore.cpp b/Source/Core/Core/HW/GBACore.cpp
+index fdb2311f65..c1da0b4af3 100644
+--- a/Source/Core/Core/HW/GBACore.cpp
++++ b/Source/Core/Core/HW/GBACore.cpp
+@@ -5,6 +5,9 @@
+ 
+ #include "Core/HW/GBACore.h"
+ 
++#include <chrono>
++#include <ctime>
++
+ #include <mgba-util/vfs.h>
+ #include <mgba/core/log.h>
+ #include <mgba/core/timing.h>
+@@ -34,6 +37,7 @@
+ #include "Core/Config/MainSettings.h"
+ #include "Core/ConfigManager.h"
+ #include "Core/Core.h"
++#include "Core/HW/EXI/EXI_DeviceIPL.h"
+ #include "Core/HW/GBADetectLog.h"
+ #include "Core/HW/SystemTimers.h"
+ #include "Core/Host.h"
+@@ -219,6 +223,8 @@ bool Core::Start(u64 gc_ticks)
+     return false;
+   }
+   m_core->init(m_core);
++  if (NetPlay::IsNetPlayRunning())
++    SetNetPlayRTC();
+ 
+   mCoreInitConfig(m_core, "dolphin");
+   mCoreConfigSetValue(&m_core->config, "idleOptimization", "detect");
+@@ -457,6 +463,46 @@ bool Core::LoadSave(const char* save_path)
+   return true;
+ }
+ 
++u64 NetPlayRTCStart(u64 host_time)
++{
++  constexpr u64 DAY = 24 * 60 * 60;
++  return host_time / DAY * DAY + DAY / 2;
++}
++
++time_t LocalTimeShowing(u64 civil_seconds)
++{
++  const std::chrono::sys_seconds time{std::chrono::seconds(civil_seconds)};
++  const auto day = std::chrono::floor<std::chrono::days>(time);
++  const std::chrono::year_month_day date{day};
++  const std::chrono::hh_mm_ss clock{time - day};
++  std::tm local{};
++  local.tm_year = static_cast<int>(date.year()) - 1900;
++  local.tm_mon = static_cast<int>(static_cast<unsigned>(date.month())) - 1;
++  local.tm_mday = static_cast<int>(static_cast<unsigned>(date.day()));
++  local.tm_hour = static_cast<int>(clock.hours().count());
++  local.tm_min = static_cast<int>(clock.minutes().count());
++  local.tm_sec = static_cast<int>(clock.seconds().count());
++  local.tm_isdst = -1;
++  return std::mktime(&local);
++}
++
++void Core::SetNetPlayRTC()
++{
++  m_netplay_rtc = {};
++  m_netplay_rtc.core = m_core;
++  m_netplay_rtc.start = NetPlayRTCStart(ExpansionInterface::CEXIIPL::NetPlay_GetEmulatedTime());
++  // On the GBA's event thread, when the game latches the clock.
++  m_netplay_rtc.unixTime = [](mRTCSource* source) -> time_t {
++    const auto* rtc = static_cast<NetPlayRTC*>(source);
++    const u64 cycles = u64{rtc->core->frameCounter(rtc->core)} *
++                       static_cast<u64>(rtc->core->frameCycles(rtc->core));
++    return LocalTimeShowing(rtc->start +
++                            cycles / static_cast<u64>(rtc->core->frequency(rtc->core)));
++  };
++  mCoreSetRTC(m_core, &m_netplay_rtc);
++  GBADetectLog::LogEvent(m_device_number, 0, "rtc", fmt::format("start={}", m_netplay_rtc.start));
++}
++
+ void Core::SetSIODriver()
+ {
+   if (m_core->platform(m_core) != mPLATFORM_GBA)
+diff --git a/Source/Core/Core/HW/GBACore.h b/Source/Core/Core/HW/GBACore.h
+index 0222ade9ca..34a36dc8f9 100644
+--- a/Source/Core/Core/HW/GBACore.h
++++ b/Source/Core/Core/HW/GBACore.h
+@@ -8,6 +8,7 @@
+ #ifdef HAS_LIBMGBA
+ 
+ #include <array>
++#include <ctime>
+ #include <memory>
+ #include <span>
+ #include <string>
+@@ -51,6 +52,21 @@ struct AVStream : mAVStream
+   Mixer* mixer;
+ };
+ 
++// The real-time clock of a netplay GBA. Every machine starts it from the host's start time and
++// advances it with the GBA's own frames, so all of them read the same date and time. mGBA's default
++// is the machine's wall clock, in its own time zone.
++struct NetPlayRTC : mRTCSource
++{
++  mCore* core;
++  u64 start;  // NetPlayRTCStart
++};
++// `host_time`: seconds since 1970 of the host's local time (StartGameInfo::initial_rtc). The GBA
++// clock starts at noon of that date: mGBA turns a time_t into a date with localtime(), and an hour
++// that a time zone skips at a daylight saving change, always at night, has no time_t there.
++u64 NetPlayRTCStart(u64 host_time);
++// The time_t that localtime() shows as this date and time on this machine, whatever its time zone.
++time_t LocalTimeShowing(u64 civil_seconds);
++
+ struct CoreInfo
+ {
+   int device_number;
+@@ -152,6 +168,7 @@ private:
+   void SetAudioBufferSize();
+   void AddCallbacks();
+   void SetAVStream();
++  void SetNetPlayRTC();
+   void SetupEvent();
+ 
+   const int m_device_number;
+@@ -168,6 +185,7 @@ private:
+   bool m_waiting_for_event = false;
+   SIODriver m_sio_driver{};
+   AVStream m_stream{};
++  NetPlayRTC m_netplay_rtc{};
+   std::vector<u32> m_video_buffer;
+ 
+   u64 m_last_gc_ticks = 0;
+diff --git a/Source/Core/Core/NetPlayClient.cpp b/Source/Core/Core/NetPlayClient.cpp
+index d1e37db167..edd955ce48 100644
+--- a/Source/Core/Core/NetPlayClient.cpp
++++ b/Source/Core/Core/NetPlayClient.cpp
+@@ -79,6 +79,8 @@
+ #include "Core/IOS/Uids.h"
+ #include "Core/Movie.h"
+ #include "Core/NetPlayCommon.h"
++#include "Core/NetPlayPackets.h"
++#include "Core/PatchEngine.h"
+ #include "Core/PowerPC/PowerPC.h"
+ #include "Core/SyncIdentifier.h"
+ #include "Core/System.h"
+@@ -420,13 +422,8 @@ bool NetPlayClient::Connect()
+ 
+   // send connect message
+   sf::Packet packet;
+-  packet << Common::GetScmRevGitStr();
+-  // The Revision column in every room UI then reads e.g. "... Mac arm64" /
+-  // "... Win x86_64" with no UI change; the separate arch field below is what
+-  // the host's cross-architecture policy uses (NetPlayServer::SetupNetSettings).
+-  packet << Common::GetNetplayDolphinVer() + " " + LocalCpuArch();
+-  packet << m_player_name;
+-  packet << std::string(LocalCpuArch());
++  const ConnectRequest request = LocalConnectRequest(m_player_name);
++  WriteConnectRequest(packet, request);
+   Send(packet);
+   enet_host_flush(m_client);
+   sf::Packet rpac;
+@@ -484,7 +481,7 @@ bool NetPlayClient::Connect()
+     Player player;
+     player.name = m_player_name;
+     player.pid = m_pid;
+-    player.revision = Common::GetNetplayDolphinVer() + " " + LocalCpuArch();
++    player.revision = request.revision;
+ 
+     // add self to player list
+     m_players[m_pid] = player;
+@@ -653,6 +650,10 @@ void NetPlayClient::OnData(sf::Packet& packet)
+     OnSyncCodes(packet);
+     break;
+ 
++  case MessageID::PatchCheck:
++    OnPatchCheck(packet);
++    break;
++
+   case MessageID::ComputeGameDigest:
+     OnComputeGameDigest(packet);
+     break;
+@@ -1233,121 +1234,29 @@ void NetPlayClient::OnStartGame(sf::Packet& packet)
+ 
+     INFO_LOG_FMT(NETPLAY, "Start of game {}", m_selected_game.game_id);
+ 
+-    packet >> m_current_game;
+-    packet >> m_net_settings.cpu_thread;
+-    packet >> m_net_settings.cpu_core;
+-    packet >> m_net_settings.enable_cheats;
+-    packet >> m_net_settings.enable_hardcore;
+-    packet >> m_net_settings.selected_language;
+-    packet >> m_net_settings.override_region_settings;
+-    packet >> m_net_settings.dsp_enable_jit;
+-    packet >> m_net_settings.dsp_hle;
+-    packet >> m_net_settings.ram_override_enable;
+-    packet >> m_net_settings.mem1_size;
+-    packet >> m_net_settings.mem2_size;
+-    packet >> m_net_settings.fallback_region;
+-    packet >> m_net_settings.allow_sd_writes;
+-    packet >> m_net_settings.oc_enable;
+-    packet >> m_net_settings.oc_factor;
+-    packet >> m_net_settings.vi_oc_enable;
+-    packet >> m_net_settings.vi_oc_factor;
+-
+-    for (auto slot : ExpansionInterface::SLOTS)
+-      packet >> m_net_settings.exi_device[slot];
+-
+-    packet >> m_net_settings.memcard_size_override;
+-
+-    for (u32& value : m_net_settings.sysconf_settings)
+-      packet >> value;
+-
+-    packet >> m_net_settings.efb_access_enable;
+-    packet >> m_net_settings.bbox_enable;
+-    packet >> m_net_settings.force_progressive;
+-    packet >> m_net_settings.efb_to_texture_enable;
+-    packet >> m_net_settings.xfb_to_texture_enable;
+-    packet >> m_net_settings.disable_copy_to_vram;
+-    packet >> m_net_settings.immediate_xfb_enable;
+-    packet >> m_net_settings.efb_emulate_format_changes;
+-    packet >> m_net_settings.safe_texture_cache_color_samples;
+-    packet >> m_net_settings.perf_queries_enable;
+-    packet >> m_net_settings.float_exceptions;
+-    packet >> m_net_settings.divide_by_zero_exceptions;
+-    packet >> m_net_settings.fprf;
+-    packet >> m_net_settings.accurate_nans;
+-    packet >> m_net_settings.accurate_fmadds;
+-    packet >> m_net_settings.disable_icache;
+-    packet >> m_net_settings.sync_on_skip_idle;
+-    packet >> m_net_settings.sync_gpu;
+-    packet >> m_net_settings.sync_gpu_max_distance;
+-    packet >> m_net_settings.sync_gpu_min_distance;
+-    packet >> m_net_settings.sync_gpu_overclock;
+-    packet >> m_net_settings.jit_follow_branch;
+-    packet >> m_net_settings.fast_disc_speed;
+-    packet >> m_net_settings.mmu;
+-    packet >> m_net_settings.fastmem;
+-    packet >> m_net_settings.skip_ipl;
+-    packet >> m_net_settings.load_ipl_dump;
+-    packet >> m_net_settings.vertex_rounding;
+-    packet >> m_net_settings.internal_resolution;
+-    packet >> m_net_settings.efb_scaled_copy;
+-    packet >> m_net_settings.fast_depth_calc;
+-    packet >> m_net_settings.enable_pixel_lighting;
+-    packet >> m_net_settings.widescreen_hack;
+-    packet >> m_net_settings.force_texture_filtering;
+-    packet >> m_net_settings.max_anisotropy;
+-    packet >> m_net_settings.force_true_color;
+-    packet >> m_net_settings.disable_copy_filter;
+-    packet >> m_net_settings.disable_fog;
+-    packet >> m_net_settings.arbitrary_mipmap_detection;
+-    packet >> m_net_settings.arbitrary_mipmap_detection_threshold;
+-    packet >> m_net_settings.enable_gpu_texture_decoding;
+-    packet >> m_net_settings.defer_efb_copies;
+-    packet >> m_net_settings.efb_access_tile_size;
+-    packet >> m_net_settings.efb_access_defer_invalidation;
+-    packet >> m_net_settings.savedata_load;
+-    packet >> m_net_settings.savedata_write;
+-    packet >> m_net_settings.savedata_sync_all_wii;
++    StartGameInfo info;
++    ReadStartGame(packet, info, m_net_settings);
++    m_current_game = info.current_game;
++    m_initial_rtc = info.initial_rtc;
+     if (!m_net_settings.savedata_load)
+     {
+       m_net_settings.savedata_write = false;
+       m_net_settings.savedata_sync_all_wii = false;
+     }
+-    packet >> m_net_settings.strict_settings_sync;
+-
+-    m_initial_rtc = Common::PacketReadU64(packet);
+-
+-    packet >> m_net_settings.save_data_region;
+-    packet >> m_net_settings.sync_codes;
+-
+-    packet >> m_net_settings.golf_mode;
+-    packet >> m_net_settings.use_fma;
+-    packet >> m_net_settings.hide_remote_gbas;
+-
+-    for (size_t i = 0; i < sizeof(m_net_settings.sram); ++i)
+-      packet >> m_net_settings.sram[i];
+-
+-    // OrreLink v1.5.11 -- LAST fields, same order as NetPlayServer::StartGame.
+-    packet >> m_net_settings.xd_deterministic_clock;
+-    packet >> m_net_settings.xd_clock_salt;
+-    packet >> m_net_settings.xd_rng_seed;
+-    // XD multi battles: after xd_rng_seed, last of all (NetPlayServer::StartGame).
+-    packet >> m_net_settings.xd_multi_p1;
+-    packet >> m_net_settings.xd_boot_copies;
+ 
+     // Never let PowerPC.cpp's silent fallback pick a core nobody announced. A host on the
+     // other architecture names a JIT this build cannot construct: with the XD clock on that
+     // is expected and this machine's own recompiler is the right answer; without it, use the
+     // one core every platform has and say so.
+-    if (std::ranges::find(PowerPC::AvailableCPUCores(), m_net_settings.cpu_core) ==
+-        PowerPC::AvailableCPUCores().end())
++    const bool clock = m_net_settings.xd_deterministic_clock;
++    const PowerPC::CPUCore core = LocalCoreFor(m_net_settings.cpu_core, clock);
++    if (core != m_net_settings.cpu_core)
+     {
+-      const bool clock = m_net_settings.xd_deterministic_clock;
+       m_dialog->AppendChat(fmt::format(
+           "Host asked for CPU core {} which this build cannot run; using {}.",
+           static_cast<int>(m_net_settings.cpu_core),
+           clock ? "this machine's recompiler (XD clock on)" : "the Cached Interpreter"));
+-      m_net_settings.cpu_core =
+-          clock ? PowerPC::DefaultCPUCore() : PowerPC::CPUCore::CachedInterpreter;
++      m_net_settings.cpu_core = core;
+     }
+ 
+     m_net_settings.is_hosting = m_local_player->IsHost();
+@@ -1992,6 +1901,22 @@ void NetPlayClient::OnSyncSaveDataGBA(sf::Packet& packet)
+   SyncSaveDataResponse(success);
+ }
+ 
++// The host is about to start: say which OnFrame patches this machine would run.
++void NetPlayClient::OnPatchCheck(sf::Packet& packet)
++{
++  u32 token = 0;
++  packet >> token;
++  const PatchEngine::PatchFingerprint local =
++      PatchEngine::FingerprintGamePatches(m_selected_game.game_id, m_selected_game.revision);
++
++  sf::Packet response_packet;
++  response_packet << MessageID::PatchCheck;
++  response_packet << token;
++  response_packet << local.crc32;
++  response_packet << local.patches;
++  Send(response_packet);
++}
++
+ void NetPlayClient::OnSyncCodes(sf::Packet& packet)
+ {
+   // Receive Data Packet
+@@ -3116,36 +3041,6 @@ u32 SpecEntries(u32 ms, u32 polls_per_sec)
+   return (ms * polls_per_sec + 999) / 1000;
+ }
+ 
+-// FNV-1a step over one byte.
+-u32 MixByte(u32 h, u32 b)
+-{
+-  return (h ^ (b & 0xFF)) * 16777619u;
+-}
+-
+-// One popped pad entry, field by field in a fixed order (no type punning), exactly the fields
+-// AddPadStateToPacket sends: a GBA pad's analog fields never travel, so they differ between the
+-// owner's copy and everyone else's and must not count.
+-u32 MixPadEntry(u32 h, int pad_nb, const GCPadStatus& pad, bool gba)
+-{
+-  if (h == 0)
+-    h = 2166136261u;
+-  h = MixByte(h, static_cast<u32>(pad_nb));
+-  h = MixByte(h, pad.button);
+-  h = MixByte(h, static_cast<u32>(pad.button) >> 8);
+-  if (!gba)
+-  {
+-    for (const u32 v : {static_cast<u32>(pad.analogA), static_cast<u32>(pad.analogB),
+-                        static_cast<u32>(pad.stickX), static_cast<u32>(pad.stickY),
+-                        static_cast<u32>(pad.substickX), static_cast<u32>(pad.substickY),
+-                        static_cast<u32>(pad.triggerLeft), static_cast<u32>(pad.triggerRight),
+-                        static_cast<u32>(pad.isConnected ? 1 : 0)})
+-    {
+-      h = MixByte(h, v);
+-    }
+-  }
+-  return h;
+-}
+-
+ u32 SpectatorReserveForPing(u32 ping_ms, u32 polls_per_sec)
+ {
+   return std::clamp(SpecEntries(ping_ms + SPEC_MARGIN_MS, polls_per_sec),
+diff --git a/Source/Core/Core/NetPlayClient.h b/Source/Core/Core/NetPlayClient.h
+index e62aea14fb..8380c24f8b 100644
+--- a/Source/Core/Core/NetPlayClient.h
++++ b/Source/Core/Core/NetPlayClient.h
+@@ -531,6 +531,7 @@ private:
+   void OnSyncSaveDataWii(sf::Packet& packet);
+   void OnSyncSaveDataGBA(sf::Packet& packet);
+   void OnSyncCodes(sf::Packet& packet);
++  void OnPatchCheck(sf::Packet& packet);
+   void OnSyncCodesNotify();
+   void OnSyncCodesNotifyGecko(sf::Packet& packet);
+   void OnSyncCodesDataGecko(sf::Packet& packet);
+diff --git a/Source/Core/Core/NetPlayPackets.cpp b/Source/Core/Core/NetPlayPackets.cpp
+new file mode 100644
+index 0000000000..ae725391c5
+--- /dev/null
++++ b/Source/Core/Core/NetPlayPackets.cpp
+@@ -0,0 +1,252 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include "Core/NetPlayPackets.h"
++
++#include <algorithm>
++#include <bit>
++#include <type_traits>
++
++#include <SFML/Network/Packet.hpp>
++
++#include "Common/SFMLHelper.h"
++#include "Common/Version.h"
++#include "Core/HW/EXI/EXI.h"
++#include "Core/HW/EXI/EXI_Device.h"
++#include "Core/PowerPC/PowerPC.h"
++#include "DiscIO/Enums.h"
++#include "InputCommon/GCPadStatus.h"
++#include "UICommon/XDNetplay/Version.h"
++
++namespace NetPlay
++{
++namespace
++{
++// sf::Packet sends integers and string lengths in network byte order but copies floats as they lie
++// in host memory. Floats therefore travel as their u32 bit pattern.
++struct FieldWriter
++{
++  sf::Packet& packet;
++
++  template <typename T>
++  void operator()(const T& value) const
++  {
++    static_assert(!std::is_same_v<T, double> && !std::is_same_v<T, long double>);
++    if constexpr (std::is_same_v<T, float>)
++      packet << std::bit_cast<u32>(value);
++    else
++      packet << value;
++  }
++};
++
++struct FieldReader
++{
++  sf::Packet& packet;
++
++  template <typename T>
++  void operator()(T& value) const
++  {
++    static_assert(!std::is_same_v<T, double> && !std::is_same_v<T, long double>);
++    if constexpr (std::is_same_v<T, float>)
++    {
++      u32 bits = 0;
++      packet >> bits;
++      value = std::bit_cast<float>(bits);
++    }
++    else if constexpr (std::is_same_v<T, u64>)
++    {
++      value = Common::PacketReadU64(packet);
++    }
++    else
++    {
++      packet >> value;
++    }
++  }
++};
++
++// FNV-1a step over one byte.
++u32 MixByte(u32 h, u32 b)
++{
++  return (h ^ (b & 0xFF)) * 16777619u;
++}
++
++template <typename Fields, typename Request>
++void VisitConnectRequest(const Fields& f, Request& r)
++{
++  f(r.compat_id);  // must stay first: it is what every other build compares
++  f(r.revision);
++  f(r.player_name);
++  f(r.arch);
++  f(r.app_version);
++  f(r.git_revision);
++}
++
++template <typename Fields, typename Info, typename Settings>
++void VisitStartGame(const Fields& f, Info& info, Settings& s)
++{
++  f(info.current_game);
++  f(s.cpu_thread);
++  f(s.cpu_core);
++  f(s.enable_cheats);
++  f(s.enable_hardcore);
++  f(s.selected_language);
++  f(s.override_region_settings);
++  f(s.dsp_enable_jit);
++  f(s.dsp_hle);
++  f(s.ram_override_enable);
++  f(s.mem1_size);
++  f(s.mem2_size);
++  f(s.fallback_region);
++  f(s.allow_sd_writes);
++  f(s.oc_enable);
++  f(s.oc_factor);
++  f(s.vi_oc_enable);
++  f(s.vi_oc_factor);
++
++  for (auto slot : ExpansionInterface::SLOTS)
++    f(s.exi_device[slot]);
++
++  f(s.memcard_size_override);
++
++  for (auto& value : s.sysconf_settings)
++    f(value);
++
++  f(s.efb_access_enable);
++  f(s.bbox_enable);
++  f(s.force_progressive);
++  f(s.efb_to_texture_enable);
++  f(s.xfb_to_texture_enable);
++  f(s.disable_copy_to_vram);
++  f(s.immediate_xfb_enable);
++  f(s.efb_emulate_format_changes);
++  f(s.safe_texture_cache_color_samples);
++  f(s.perf_queries_enable);
++  f(s.float_exceptions);
++  f(s.divide_by_zero_exceptions);
++  f(s.fprf);
++  f(s.accurate_nans);
++  f(s.accurate_fmadds);
++  f(s.disable_icache);
++  f(s.sync_on_skip_idle);
++  f(s.sync_gpu);
++  f(s.sync_gpu_max_distance);
++  f(s.sync_gpu_min_distance);
++  f(s.sync_gpu_overclock);
++  f(s.jit_follow_branch);
++  f(s.fast_disc_speed);
++  f(s.mmu);
++  f(s.fastmem);
++  f(s.skip_ipl);
++  f(s.load_ipl_dump);
++  f(s.vertex_rounding);
++  f(s.internal_resolution);
++  f(s.efb_scaled_copy);
++  f(s.fast_depth_calc);
++  f(s.enable_pixel_lighting);
++  f(s.widescreen_hack);
++  f(s.force_texture_filtering);
++  f(s.max_anisotropy);
++  f(s.force_true_color);
++  f(s.disable_copy_filter);
++  f(s.disable_fog);
++  f(s.arbitrary_mipmap_detection);
++  f(s.arbitrary_mipmap_detection_threshold);
++  f(s.enable_gpu_texture_decoding);
++  f(s.defer_efb_copies);
++  f(s.efb_access_tile_size);
++  f(s.efb_access_defer_invalidation);
++  f(s.savedata_load);
++  f(s.savedata_write);
++  f(s.savedata_sync_all_wii);
++  f(s.strict_settings_sync);
++  f(info.initial_rtc);
++  f(s.save_data_region);
++  f(s.sync_codes);
++
++  f(s.golf_mode);
++  f(s.use_fma);
++  f(s.hide_remote_gbas);
++
++  using SramByte = std::conditional_t<std::is_const_v<Settings>, const u8, u8>;
++  auto* const sram = reinterpret_cast<SramByte*>(&s.sram);
++  for (size_t i = 0; i < sizeof(s.sram); ++i)
++    f(sram[i]);
++
++  // OrreLink v1.5.11.
++  f(s.xd_deterministic_clock);
++  f(s.xd_clock_salt);
++  f(s.xd_rng_seed);
++  // XD multi battles.
++  f(s.xd_multi_p1);
++  f(s.xd_boot_copies);
++}
++}  // namespace
++
++ConnectRequest LocalConnectRequest(const std::string& player_name)
++{
++  // The Revision column in every room UI then reads e.g. "... Mac arm64" / "... Win x86_64" with
++  // no UI change; the separate arch field is what the host's cross-architecture policy uses
++  // (NetPlayServer::SetupNetSettings).
++  return {.compat_id = COMPAT_ID,
++          .revision = Common::GetNetplayDolphinVer() + " " + LocalCpuArch(),
++          .player_name = player_name,
++          .arch = LocalCpuArch(),
++          .app_version = XDNetplay::VERSION,
++          .git_revision = Common::GetScmRevGitStr()};
++}
++
++void WriteConnectRequest(sf::Packet& packet, const ConnectRequest& request)
++{
++  VisitConnectRequest(FieldWriter{packet}, request);
++}
++
++ConnectRequest ReadConnectRequest(sf::Packet& packet)
++{
++  ConnectRequest request;
++  VisitConnectRequest(FieldReader{packet}, request);
++  return request;
++}
++
++void WriteStartGame(sf::Packet& packet, const StartGameInfo& info, const NetSettings& settings)
++{
++  packet << MessageID::StartGame;
++  VisitStartGame(FieldWriter{packet}, info, settings);
++}
++
++void ReadStartGame(sf::Packet& packet, StartGameInfo& info, NetSettings& settings)
++{
++  VisitStartGame(FieldReader{packet}, info, settings);
++}
++
++PowerPC::CPUCore LocalCoreFor(PowerPC::CPUCore host_core, bool xd_clock)
++{
++  const auto available = PowerPC::AvailableCPUCores();
++  if (std::ranges::find(available, host_core) != available.end())
++    return host_core;
++  return xd_clock ? PowerPC::DefaultCPUCore() : PowerPC::CPUCore::CachedInterpreter;
++}
++
++// One popped pad entry, field by field in a fixed order (no type punning), exactly the fields
++// AddPadStateToPacket sends: a GBA pad's analog fields never travel, so they differ between the
++// owner's copy and everyone else's and must not count.
++u32 MixPadEntry(u32 h, int pad_nb, const GCPadStatus& pad, bool gba)
++{
++  if (h == 0)
++    h = 2166136261u;
++  h = MixByte(h, static_cast<u32>(pad_nb));
++  h = MixByte(h, pad.button);
++  h = MixByte(h, static_cast<u32>(pad.button) >> 8);
++  if (!gba)
++  {
++    for (const u32 v : {static_cast<u32>(pad.analogA), static_cast<u32>(pad.analogB),
++                        static_cast<u32>(pad.stickX), static_cast<u32>(pad.stickY),
++                        static_cast<u32>(pad.substickX), static_cast<u32>(pad.substickY),
++                        static_cast<u32>(pad.triggerLeft), static_cast<u32>(pad.triggerRight),
++                        static_cast<u32>(pad.isConnected ? 1 : 0)})
++    {
++      h = MixByte(h, v);
++    }
++  }
++  return h;
++}
++}  // namespace NetPlay
+diff --git a/Source/Core/Core/NetPlayPackets.h b/Source/Core/Core/NetPlayPackets.h
+new file mode 100644
+index 0000000000..d0dc154dc6
+--- /dev/null
++++ b/Source/Core/Core/NetPlayPackets.h
+@@ -0,0 +1,58 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// The connect and StartGame messages, apart from the client and server classes so that both sides
++// share one field list and the bytes can be tested (Source/UnitTests/Core/NetPlayCompatTest.cpp).
++// Changing any of this means raising NetPlay::COMPAT_ID.
++
++#pragma once
++
++#include <string>
++
++#include "Common/CommonTypes.h"
++#include "Core/NetPlayProto.h"
++
++struct GCPadStatus;
++namespace sf
++{
++class Packet;
++}
++
++namespace NetPlay
++{
++// Client -> server, the first message on a connection. It has no message id.
++struct ConnectRequest
++{
++  std::string compat_id;  // COMPAT_ID; releases up to 1.8.4 send their git hash here
++  std::string revision;   // the Revision column of the room
++  std::string player_name;
++  std::string arch;  // LocalCpuArch()
++  // For the host's log only, never compared.
++  std::string app_version;  // XDNetplay::VERSION
++  std::string git_revision;
++};
++// What this build sends.
++ConnectRequest LocalConnectRequest(const std::string& player_name);
++void WriteConnectRequest(sf::Packet& packet, const ConnectRequest& request);
++// Fields an older build does not send are left empty.
++ConnectRequest ReadConnectRequest(sf::Packet& packet);
++
++// Server -> clients: MessageID::StartGame, StartGameInfo's fields and the NetSettings that travel,
++// in the order listed in NetPlayPackets.cpp.
++struct StartGameInfo
++{
++  u32 current_game = 0;
++  u64 initial_rtc = 0;
++};
++void WriteStartGame(sf::Packet& packet, const StartGameInfo& info, const NetSettings& settings);
++// The message id has been read already. NetSettings that do not travel here are left alone.
++void ReadStartGame(sf::Packet& packet, StartGameInfo& info, NetSettings& settings);
++
++// The CPU core this machine runs when the host names host_core. A core this build does not have
++// becomes its own recompiler with the XD clock on, and otherwise the Cached Interpreter, the one
++// core every platform has.
++PowerPC::CPUCore LocalCoreFor(PowerPC::CPUCore host_core, bool xd_clock);
++
++// The inputs hash of the state check: folds one popped pad entry into h (0 starts a new hash).
++u32 MixPadEntry(u32 h, int pad_nb, const GCPadStatus& pad, bool gba);
++}  // namespace NetPlay
+diff --git a/Source/Core/Core/NetPlayProto.h b/Source/Core/Core/NetPlayProto.h
+index 7612440ebf..5ff848bc5a 100644
+--- a/Source/Core/Core/NetPlayProto.h
++++ b/Source/Core/Core/NetPlayProto.h
+@@ -33,6 +33,29 @@ struct XdDigest;
+ 
+ namespace NetPlay
+ {
++// OrreLink's netplay compatibility id. Two builds can share a room, and see each other's rooms in
++// the room list, exactly when this string is equal. It is the FIRST field of the connect message.
++// Releases up to 1.8.4 put their git hash there and compare it with their own, so they refuse
++// newer builds and newer builds refuse them, both as VersionMismatch.
++//
++// Raise the number (orrelink-compat-2, ...) in the same commit as ANY change to:
++//   * a netplay message: ids, fields, order, types or meaning (this file, NetPlayPackets.cpp,
++//     NetPlayClient.cpp, NetPlayServer.cpp), or what NetPlayConfigLoader does with NetSettings
++//   * emulated timing or arithmetic: CoreTiming, CPU cores, VI, SI, EXI, DSP HLE, the FIFO and
++//     pixel engine, EFB/XFB copies that reach RAM
++//   * HLE_XD.cpp: hooks, clock model, seeds, or what ComputeXdDigest / XdDigestHash cover
++//   * the GBAs: the mGBA version, GBACore.cpp, SI_DeviceGBAEmu.cpp, SI_DeviceXDMultiPort.cpp,
++//     the GBA clock
++//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES
++//   * the team payload or party bundle formats, or the Battle Style / format codes XD runs
++//   * the OnFrame patches in Data/Sys/GameSettings/GXXE01.ini
++//   * the upstream Dolphin base
++// Leave it alone for UI, logs, battle records, video backends and performance work that changes
++// none of the above. When unsure, raise it: a refused join is clear, a desync is not.
++// Source/UnitTests/Core/NetPlayCompatTest.cpp pins the bytes; if one of its reference values has to
++// change, this number has to be raised.
++constexpr char COMPAT_ID[] = "orrelink-compat-1";
++
+ struct GBAConfig
+ {
+   bool enabled = false;
+@@ -73,6 +96,8 @@ constexpr const char* LocalCpuArch()
+   return "x86_64";
+ #elif defined(_M_ARM_64)
+   return "arm64";
++#elif defined(__PPC__) || defined(__powerpc__)
++  return "ppc";
+ #else
+   return "other";
+ #endif
+@@ -210,8 +235,7 @@ enum class MessageID : u8
+ 
+   ChatMessage = 0x30,
+   // XD Netplay: a joiner submits their own Showdown team, which the host
+-  // writes into the GBA save it will sync at start. Safe to add without a
+-  // protocol version bump: netplay already refuses to connect across builds.
++  // writes into the GBA save it will sync at start.
+   TeamData = 0x31,
+ 
+   ChunkedDataStart = 0x40,
+@@ -249,9 +273,9 @@ enum class MessageID : u8
+   // XD Netplay: server -> clients. Display only: u8 mode (0 1v1, 1 Multi), PlayerId seat[3] (the
+   // holders of SI ports 2, 3, 4; 0 = open; a 1v1 room uses only seat[1], port 3), u8 team_bits
+   // (bit i: seat[i] has a team in; in 1v1 bit 1 means the slot holds the opponent's team), u8 n,
+-  // n x PlayerId watchers. No version field: netplay refuses mismatched builds.
++  // n x PlayerId watchers. No version field: COMPAT_ID covers it.
+   XdSeats = 0xAA,
+-  XdFormat = 0xAB,   // XD Netplay: server -> clients. u8: the room's battle format (FormatRules id).
++  XdFormat = 0xAB,  // XD Netplay: server -> clients. u8: the room's battle format (FormatRules id).
+   // XD Netplay room notice, both ways. Client -> server: u8 XdNoticeKind, u8 arg. Server ->
+   // clients: u8 XdNoticeKind, PlayerId who, u8 arg. Each client writes the line itself, into the
+   // room chat only, never on screen.
+@@ -259,6 +283,10 @@ enum class MessageID : u8
+   // XD Netplay: client -> server, no payload. A seated joiner is ready; the host's Start waits
+   // for every one of them, and each Start clears it.
+   XdReady = 0xAD,
++  // OrreLink: do all machines run the same OnFrame patches (PatchEngine)? They write game memory
++  // every frame and come from each machine's own INIs, so they are compared before each start.
++  // Server -> clients: u32 token. Client -> server: u32 token, u32 crc32, u32 patch count.
++  PatchCheck = 0xAE,
+ 
+   TimeBase = 0xB0,
+   DesyncDetected = 0xB1,
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index 36bb8b1b50..a42e39b0e5 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -68,6 +68,8 @@
+ #include "Core/IOS/Uids.h"
+ #include "Core/NetPlayClient.h"  //for NetPlayUI
+ #include "Core/NetPlayCommon.h"
++#include "Core/NetPlayPackets.h"
++#include "Core/PatchEngine.h"
+ #include "Core/PowerPC/PowerPC.h"
+ #include "Core/SyncIdentifier.h"
+ #include "Core/System.h"
+@@ -628,10 +630,13 @@ static void SendSyncIdentifier(sf::Packet& spac, const SyncIdentifier& sync_iden
+ // called from ---NETPLAY--- thread
+ ConnectionError NetPlayServer::OnConnect(ENetPeer* incoming_connection, sf::Packet& received_packet)
+ {
+-  std::string netplay_version;
+-  received_packet >> netplay_version;
+-  if (netplay_version != Common::GetScmRevGitStr())
++  const ConnectRequest request = ReadConnectRequest(received_packet);
++  if (request.compat_id != COMPAT_ID)
++  {
++    INFO_LOG_FMT(NETPLAY, "Refused a joiner: compatibility id {:.40}, this build has {}.",
++                 request.compat_id, COMPAT_ID);
+     return ConnectionError::VersionMismatch;
++  }
+ 
+   // m_xd_frozen: an XD Start has claimed the seats and is writing the pad map, and a joiner
+   // assigned a pad slot now (AssignNewUserAPad) could land in it before m_start_pending rises.
+@@ -646,13 +651,22 @@ ConnectionError NetPlayServer::OnConnect(ENetPeer* incoming_connection, sf::Pack
+   new_player.pid = GiveFirstAvailableIDTo(incoming_connection);
+   new_player.socket = incoming_connection;
+ 
+-  received_packet >> new_player.revision;
+-  received_packet >> new_player.name;
+-  received_packet >> new_player.arch;  // absent -> stays "" -> treated as "other"
++  new_player.revision = request.revision;
++  new_player.name = request.player_name;
++  new_player.arch = request.arch;  // absent -> stays "" -> treated as "other"
+ 
+   if (StringUTF8CodePointCount(new_player.name) > MAX_NAME_LENGTH)
+     return ConnectionError::NameTooLong;
+ 
++  // Builds with the same COMPAT_ID may differ, so the log says which ones met.
++  const std::string build_line =
++      fmt::format("player-build pid={} arch={:.16} orrelink={:.16} git={:.40}", new_player.pid,
++                  request.arch, request.app_version, request.git_revision);
++  INFO_LOG_FMT(NETPLAY, "{}", build_line);
++#ifdef HAS_LIBMGBA
++  GBADetectLog::LogPostSession(build_line);
++#endif
++
+   // A fresh serial and the back of the line for the XD opponent seat, rejoiners included, so a
+   // reused pid never inherits a seat or a submitted team.
+   new_player.xd_serial = new_player.xd_queue = ++m_xd_counter;
+@@ -2101,6 +2115,10 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+   }
+   break;
+ 
++  case MessageID::PatchCheck:
++    OnPatchCheckReply(player, packet);
++    break;
++
+   default:
+     PanicAlertFmtT("Unknown message with id:{0} received from player:{1} Kicking player!",
+                    static_cast<u8>(mid), player.pid);
+@@ -2188,6 +2206,25 @@ bool NetPlayServer::AbortGameDigest()
+   return true;
+ }
+ 
++// EXPERIMENT (NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE, off by default). With the deterministic GPU
++// thread the CPU thread raises the finish and token interrupts itself, so their timing does not
++// depend on the host GPU. Bounding box and performance query reads wait for the GPU thread
++// (FifoManager::SyncGPU). EFB reads and EFB/XFB copies to RAM do not: the game could see them
++// before or after the GPU thread got there, so any of them keeps the room on single core. The game
++// INI layers are loaded here.
++static bool KeepDualCoreInMixedRoom(std::string* why_not)
++{
++  if (!Config::Get(Config::NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE))
++    return false;
++  if (Config::Get(Config::GFX_HACK_EFB_ACCESS_ENABLE))
++    *why_not = "EFB access from the CPU is on";
++  else if (!Config::Get(Config::GFX_HACK_SKIP_EFB_COPY_TO_RAM))
++    *why_not = "EFB copies go to RAM";
++  else if (!Config::Get(Config::GFX_HACK_SKIP_XFB_COPY_TO_RAM))
++    *why_not = "XFB copies go to RAM";
++  return why_not->empty();
++}
++
+ // called from ---GUI--- thread
+ bool NetPlayServer::SetupNetSettings()
+ {
+@@ -2234,6 +2271,7 @@ bool NetPlayServer::SetupNetSettings()
+     const bool safest = Config::Get(Config::NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH);
+     const bool is_xd = game->GetGameID() == "GXXE01";
+     const std::string archs = DescribeRoomArchitectures();
++    bool keep_dual_core = false;
+     std::string line;
+     if (mixed && safest && settings.cpu_core != PowerPC::CPUCore::Interpreter)
+     {
+@@ -2247,10 +2285,15 @@ bool NetPlayServer::SetupNetSettings()
+       settings.xd_deterministic_clock = true;
+       settings.xd_clock_salt = Common::Random::GenerateValue<u32>();
+       settings.xd_rng_seed = Common::Random::GenerateValue<u32>();
++      std::string why_not;
++      keep_dual_core =
++          !settings.xd_multi_p1 && settings.cpu_thread && KeepDualCoreInMixedRoom(&why_not);
++      if (!why_not.empty())
++        SendChatMessage(fmt::format("Dual core experiment is off this battle: {}.", why_not));
+       line = fmt::format("Mixed CPU architectures ({}): recompilers stay on; OrreLink serves XD's "
+                          "clock this battle so both sides compute identical results (main menu "
+-                         "skipped, dual core off).",
+-                         archs);
++                         "skipped, dual core {}).",
++                         archs, keep_dual_core ? "ON as an experiment" : "off");
+     }
+     else if (mixed)
+     {
+@@ -2261,7 +2304,7 @@ bool NetPlayServer::SetupNetSettings()
+     // v1.5.12: the field clock's game-visible values depend on GPU completion landing in the
+     // same VI field on every client -- deterministic in single core only. cpu_thread is
+     // host-synced (NetPlayConfigLoader), so pinning it here covers every client.
+-    if (settings.xd_deterministic_clock)
++    if (settings.xd_deterministic_clock && !keep_dual_core)
+       settings.cpu_thread = false;
+     // A Multi battle runs single core in every room: the port-1 device switches at a pad pop
+     // and the GBA links are timed against the emulated CPU, so no GPU thread may shift either.
+@@ -2476,6 +2519,11 @@ bool NetPlayServer::RequestStartGame()
+ 
+   bool start_now = true;
+ 
++  // Lowered before anything is sent and answered last, so no early save or code reply can start the
++  // game ahead of it.
++  const bool check_patches = m_players.size() > 1;
++  m_patches_checked = !check_patches;
++
+   if (m_settings.savedata_load)
+   {
+     auto save_sync_info = CollectSaveSyncInfo();
+@@ -2523,6 +2571,13 @@ bool NetPlayServer::RequestStartGame()
+     }
+   }
+ 
++  if (check_patches)
++  {
++    start_now = false;
++    m_start_pending = true;
++    StartPatchCheck();
++  }
++
+   if (start_now)
+   {
+     // Held across the check and the start, so an opponent leaving now is either caught here or
+@@ -2601,101 +2656,9 @@ bool NetPlayServer::StartGame()
+   InitSRAM(&m_settings.sram, SConfig::GetInstance().m_strSRAM);
+ 
+   // tell clients to start game
++  m_settings.save_data_region = region;
+   sf::Packet spac;
+-  spac << MessageID::StartGame;
+-  spac << m_current_game;
+-  spac << m_settings.cpu_thread;
+-  spac << m_settings.cpu_core;
+-  spac << m_settings.enable_cheats;
+-  spac << m_settings.enable_hardcore;
+-  spac << m_settings.selected_language;
+-  spac << m_settings.override_region_settings;
+-  spac << m_settings.dsp_enable_jit;
+-  spac << m_settings.dsp_hle;
+-  spac << m_settings.ram_override_enable;
+-  spac << m_settings.mem1_size;
+-  spac << m_settings.mem2_size;
+-  spac << m_settings.fallback_region;
+-  spac << m_settings.allow_sd_writes;
+-  spac << m_settings.oc_enable;
+-  spac << m_settings.oc_factor;
+-  spac << m_settings.vi_oc_enable;
+-  spac << m_settings.vi_oc_factor;
+-
+-  for (auto slot : ExpansionInterface::SLOTS)
+-    spac << static_cast<int>(m_settings.exi_device[slot]);
+-
+-  spac << m_settings.memcard_size_override;
+-
+-  for (u32 value : m_settings.sysconf_settings)
+-    spac << value;
+-
+-  spac << m_settings.efb_access_enable;
+-  spac << m_settings.bbox_enable;
+-  spac << m_settings.force_progressive;
+-  spac << m_settings.efb_to_texture_enable;
+-  spac << m_settings.xfb_to_texture_enable;
+-  spac << m_settings.disable_copy_to_vram;
+-  spac << m_settings.immediate_xfb_enable;
+-  spac << m_settings.efb_emulate_format_changes;
+-  spac << m_settings.safe_texture_cache_color_samples;
+-  spac << m_settings.perf_queries_enable;
+-  spac << m_settings.float_exceptions;
+-  spac << m_settings.divide_by_zero_exceptions;
+-  spac << m_settings.fprf;
+-  spac << m_settings.accurate_nans;
+-  spac << m_settings.accurate_fmadds;  // v1.5.10: was never serialized (always false on clients)
+-  spac << m_settings.disable_icache;
+-  spac << m_settings.sync_on_skip_idle;
+-  spac << m_settings.sync_gpu;
+-  spac << m_settings.sync_gpu_max_distance;
+-  spac << m_settings.sync_gpu_min_distance;
+-  spac << m_settings.sync_gpu_overclock;
+-  spac << m_settings.jit_follow_branch;
+-  spac << m_settings.fast_disc_speed;
+-  spac << m_settings.mmu;
+-  spac << m_settings.fastmem;
+-  spac << m_settings.skip_ipl;
+-  spac << m_settings.load_ipl_dump;
+-  spac << m_settings.vertex_rounding;
+-  spac << m_settings.internal_resolution;
+-  spac << m_settings.efb_scaled_copy;
+-  spac << m_settings.fast_depth_calc;
+-  spac << m_settings.enable_pixel_lighting;
+-  spac << m_settings.widescreen_hack;
+-  spac << m_settings.force_texture_filtering;
+-  spac << m_settings.max_anisotropy;
+-  spac << m_settings.force_true_color;
+-  spac << m_settings.disable_copy_filter;
+-  spac << m_settings.disable_fog;
+-  spac << m_settings.arbitrary_mipmap_detection;
+-  spac << m_settings.arbitrary_mipmap_detection_threshold;
+-  spac << m_settings.enable_gpu_texture_decoding;
+-  spac << m_settings.defer_efb_copies;
+-  spac << m_settings.efb_access_tile_size;
+-  spac << m_settings.efb_access_defer_invalidation;
+-  spac << m_settings.savedata_load;
+-  spac << m_settings.savedata_write;
+-  spac << m_settings.savedata_sync_all_wii;
+-  spac << m_settings.strict_settings_sync;
+-  spac << initial_rtc;
+-  spac << region;
+-  spac << m_settings.sync_codes;
+-
+-  spac << m_settings.golf_mode;
+-  spac << m_settings.use_fma;
+-  spac << m_settings.hide_remote_gbas;
+-
+-  for (size_t i = 0; i < sizeof(m_settings.sram); ++i)
+-    spac << m_settings.sram[i];
+-
+-  // OrreLink v1.5.11 -- keep these LAST; NetPlayClient::OnStartGame reads them in this order.
+-  spac << m_settings.xd_deterministic_clock;
+-  spac << m_settings.xd_clock_salt;
+-  spac << m_settings.xd_rng_seed;
+-  // XD multi battles: after xd_rng_seed, LAST of all.
+-  spac << m_settings.xd_multi_p1;
+-  spac << m_settings.xd_boot_copies;
++  WriteStartGame(spac, StartGameInfo{m_current_game, initial_rtc}, m_settings);
+ 
+   SendAsyncToClients(std::move(spac));
+ 
+@@ -3236,9 +3199,63 @@ bool NetPlayServer::SyncCodes()
+   return true;
+ }
+ 
++// called from ---GUI--- thread. OnFrame patches write game memory every frame and come from each
++// machine's own INIs, so every joiner reports what it would run before the game starts.
++void NetPlayServer::StartPatchCheck()
++{
++  m_patch_fingerprint = PatchEngine::FingerprintGamePatches(m_selected_game_identifier.game_id,
++                                                            m_selected_game_identifier.revision);
++  const u32 token = ++m_patch_check_token;
++  sf::Packet spac;
++  spac << MessageID::PatchCheck;
++  spac << token;
++  SendAsyncToClients(std::move(spac));
++}
++
++// called from ---NETPLAY--- thread
++void NetPlayServer::OnPatchCheckReply(const Client& player, sf::Packet& packet)
++{
++  u32 token = 0;
++  u32 crc32 = 0;
++  u32 patches = 0;
++  packet >> token >> crc32 >> patches;
++  // The host's own reply, or one for a start that was called off.
++  if (player.IsHost() || !m_start_pending || m_patches_checked || token != m_patch_check_token)
++    return;
++  if (m_patch_replies_token != token)
++  {
++    m_patch_replies_token = token;
++    m_patch_replies.clear();
++  }
++  if (!m_patch_replies.insert(player.pid).second)
++    return;
++
++  if (crc32 != m_patch_fingerprint.crc32 || patches != m_patch_fingerprint.patches)
++  {
++    // A watcher's difference can only spoil their own view.
++    const bool plays = PlayerHasControllerMapped(player.pid);
++    SendChatMessage(fmt::format(
++        "{}{}'s game patches differ from the host's ({} on, host has {}). Set the same ones under "
++        "the game's Properties, Patches.{}",
++        plays ? "Can't start: " : "", player.name, patches, m_patch_fingerprint.patches,
++        plays ? "" : " Their view may go out of sync."));
++    if (plays)
++    {
++      AbortGameStart();
++      return;
++    }
++  }
++
++  if (m_patch_replies.size() >= m_players.size() - 1)
++  {
++    m_patches_checked = true;
++    CheckSyncAndStartGame();
++  }
++}
++
+ void NetPlayServer::CheckSyncAndStartGame()
+ {
+-  if (m_saves_synced && m_codes_synced)
++  if (m_saves_synced && m_codes_synced && m_patches_checked)
+   {
+     INFO_LOG_FMT(NETPLAY, "Synchronized, starting game.");
+     // A leave after m_start_pending rose was already aborted in OnDisconnect.
+diff --git a/Source/Core/Core/NetPlayServer.h b/Source/Core/Core/NetPlayServer.h
+index 7cd5235ebe..55830126b3 100644
+--- a/Source/Core/Core/NetPlayServer.h
++++ b/Source/Core/Core/NetPlayServer.h
+@@ -25,6 +25,7 @@
+ #include "Common/Timer.h"
+ #include "Common/TraversalClient.h"
+ #include "Core/NetPlayProto.h"
++#include "Core/PatchEngine.h"
+ #include "Core/SyncIdentifier.h"
+ #include "UICommon/NetPlayIndex.h"
+ 
+@@ -293,6 +294,8 @@ private:
+   std::optional<SaveSyncInfo> CollectSaveSyncInfo();
+   bool SyncSaveData(const SaveSyncInfo& sync_info);
+   bool SyncCodes();
++  void StartPatchCheck();
++  void OnPatchCheckReply(const Client& player, sf::Packet& packet);
+   void CheckSyncAndStartGame();
+ 
+   u64 GetInitialNetPlayRTC() const;
+@@ -388,6 +391,13 @@ private:
+   unsigned int m_codes_synced_players = 0;
+   bool m_saves_synced = true;
+   bool m_codes_synced = true;
++  // The OnFrame patch comparison of the current start (StartPatchCheck).
++  std::atomic<bool> m_patches_checked{true};
++  std::atomic<u32> m_patch_check_token{0};
++  PatchEngine::PatchFingerprint m_patch_fingerprint;
++  // ---NETPLAY--- thread only.
++  u32 m_patch_replies_token = 0;
++  std::set<PlayerId> m_patch_replies;
+   std::atomic<bool> m_start_pending{false};
+   bool m_host_input_authority = false;
+   PlayerId m_current_golfer = 1;
+diff --git a/Source/Core/Core/PatchEngine.cpp b/Source/Core/Core/PatchEngine.cpp
+index 3993a647db..a342bc01ea 100644
+--- a/Source/Core/Core/PatchEngine.cpp
++++ b/Source/Core/Core/PatchEngine.cpp
+@@ -179,6 +179,34 @@ void SavePatchSection(Common::IniFile* local_ini, std::span<const Patch> patches
+   local_ini->SetLines("OnFrame", lines);
+ }
+ 
++PatchFingerprint FingerprintPatches(std::span<const Patch> patches)
++{
++  PatchFingerprint out;
++  std::string blob;
++  for (const Patch& patch : patches)
++  {
++    if (!patch.enabled)
++      continue;
++    ++out.patches;
++    for (const PatchEntry& entry : patch.entries)
++    {
++      blob += fmt::format("{} {:08X} {:08X} {:08X} {}\n", static_cast<int>(entry.type),
++                          entry.address, entry.value, entry.comparand, entry.conditional ? 1 : 0);
++      ++out.lines;
++    }
++  }
++  out.crc32 = Common::ComputeCRC32(blob);
++  return out;
++}
++
++PatchFingerprint FingerprintGamePatches(std::string_view game_id, u16 revision)
++{
++  std::vector<Patch> patches;
++  LoadPatchSection("OnFrame", &patches, SConfig::LoadDefaultGameIni(game_id, revision),
++                   SConfig::LoadLocalGameIni(game_id, revision));
++  return FingerprintPatches(patches);
++}
++
+ void LoadPatches()
+ {
+   const auto& sconfig = SConfig::GetInstance();
+@@ -240,22 +268,7 @@ void LoadPatches()
+     // OnFrame patches come from each machine's own INIs (a player can tick the shipped savestate
+     // patch in Game Properties) and Gecko codes are synced but filtered locally. Log only; the two
+     // players' crc32= values must match like the 'ar active' ones.
+-    std::string frame_blob;
+-    size_t frame_patches = 0;
+-    size_t frame_lines = 0;
+-    for (const Patch& patch : s_on_frame)
+-    {
+-      if (!patch.enabled)
+-        continue;
+-      ++frame_patches;
+-      for (const PatchEntry& entry : patch.entries)
+-      {
+-        frame_blob += fmt::format("{} {:08X} {:08X} {:08X} {}\n", static_cast<int>(entry.type),
+-                                  entry.address, entry.value, entry.comparand,
+-                                  entry.conditional ? 1 : 0);
+-        ++frame_lines;
+-      }
+-    }
++    const PatchFingerprint frame = FingerprintPatches(s_on_frame);
+     size_t debugger_patches = 0;
+     {
+       std::lock_guard lock(s_on_frame_memory_mutex);
+@@ -263,8 +276,8 @@ void LoadPatches()
+     }
+     // debugger= counts memory patches applied from the debugger each frame: they should be 0.
+     GBADetectLog::NoteBoot(
+-        fmt::format("onframe active patches={} lines={} debugger={} crc32={:08x}", frame_patches,
+-                    frame_lines, debugger_patches, Common::ComputeCRC32(frame_blob)));
++        fmt::format("onframe active patches={} lines={} debugger={} crc32={:08x}", frame.patches,
++                    frame.lines, debugger_patches, frame.crc32));
+ 
+     const std::vector<Gecko::GeckoCode> gecko = Gecko::GetActiveCodesSnapshot();
+     std::string gecko_blob;
+diff --git a/Source/Core/Core/PatchEngine.h b/Source/Core/Core/PatchEngine.h
+index 7acff8689b..68b868965c 100644
+--- a/Source/Core/Core/PatchEngine.h
++++ b/Source/Core/Core/PatchEngine.h
+@@ -6,6 +6,7 @@
+ #include <optional>
+ #include <span>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "Common/CommonTypes.h"
+@@ -57,6 +58,20 @@ void LoadPatchSection(const std::string& section, std::vector<Patch>* patches,
+ void SavePatchSection(Common::IniFile* local_ini, std::span<const Patch> patches);
+ void LoadPatches();
+ 
++// What the enabled OnFrame patches write, names left out: equal on two machines exactly when they
++// patch the same memory the same way.
++struct PatchFingerprint
++{
++  u32 crc32 = 0;
++  u32 patches = 0;
++  u32 lines = 0;
++  bool operator==(const PatchFingerprint&) const = default;
++};
++PatchFingerprint FingerprintPatches(std::span<const Patch> patches);
++// The same, for the patches this machine would run in a game that is not booted yet. Reads the
++// game's INIs; any thread.
++PatchFingerprint FingerprintGamePatches(std::string_view game_id, u16 revision);
++
+ void AddMemoryPatch(std::size_t index);
+ void RemoveMemoryPatch(std::size_t index);
+ 
+diff --git a/Source/Core/Core/PowerPC/PowerPC.h b/Source/Core/Core/PowerPC/PowerPC.h
+index 93a00e288d..2e42181aed 100644
+--- a/Source/Core/Core/PowerPC/PowerPC.h
++++ b/Source/Core/Core/PowerPC/PowerPC.h
+@@ -38,6 +38,9 @@ enum class CPUCore
+   JIT64 = 1,
+   JITARM64 = 4,
+   CachedInterpreter = 5,
++  // Reserved for the PowerPC recompiler of the Wii U port, so that a room can name it. No build of
++  // this tree contains it: it is not in AvailableCPUCores() and InitJitCore refuses it.
++  JITPPC = 6,
+ };
+ 
+ enum class CoreMode
+diff --git a/Source/Core/DolphinLib.props b/Source/Core/DolphinLib.props
+index 1a404dbb95..2692820fd7 100644
+--- a/Source/Core/DolphinLib.props
++++ b/Source/Core/DolphinLib.props
+@@ -460,6 +460,7 @@
+     <ClInclude Include="Core\Movie.h" />
+     <ClInclude Include="Core\NetPlayClient.h" />
+     <ClInclude Include="Core\NetPlayCommon.h" />
++    <ClInclude Include="Core\NetPlayPackets.h" />
+     <ClInclude Include="Core\NetPlayProto.h" />
+     <ClInclude Include="Core\NetPlayServer.h" />
+     <ClInclude Include="Core\NetworkCaptureLogger.h" />
+@@ -1189,6 +1190,7 @@
+     <ClCompile Include="Core\Movie.cpp" />
+     <ClCompile Include="Core\NetPlayClient.cpp" />
+     <ClCompile Include="Core\NetPlayCommon.cpp" />
++    <ClCompile Include="Core\NetPlayPackets.cpp" />
+     <ClCompile Include="Core\NetPlayServer.cpp" />
+     <ClCompile Include="Core\NetworkCaptureLogger.cpp" />
+     <ClCompile Include="Core\PatchEngine.cpp" />
+diff --git a/Source/Core/DolphinQt/NetPlay/NetPlayBrowser.cpp b/Source/Core/DolphinQt/NetPlay/NetPlayBrowser.cpp
+index c6f11a64e5..76b79653f3 100644
+--- a/Source/Core/DolphinQt/NetPlay/NetPlayBrowser.cpp
++++ b/Source/Core/DolphinQt/NetPlay/NetPlayBrowser.cpp
+@@ -19,9 +19,9 @@
+ #include <QTableWidgetItem>
+ #include <QVBoxLayout>
+ 
+-#include "Common/Version.h"
+ 
+ #include "Core/Config/NetplaySettings.h"
++#include "Core/NetPlayProto.h"
+ 
+ #include "DolphinQt/QtUtils/ModalMessageBox.h"
+ #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
+@@ -156,7 +156,7 @@ void NetPlayBrowser::Refresh()
+   std::map<std::string, std::string> filters;
+ 
+   if (m_check_hide_incompatible->isChecked())
+-    filters["version"] = Common::GetScmDescStr();
++    filters["version"] = NetPlay::COMPAT_ID;
+ 
+   if (!m_edit_name->text().isEmpty())
+     filters["name"] = m_edit_name->text().toStdString();
+@@ -242,9 +242,9 @@ void NetPlayBrowser::UpdateList()
+     auto* in_game = new QTableWidgetItem(entry.in_game ? tr("Yes") : tr("No"));
+     auto* game_id = new QTableWidgetItem(QString::fromStdString(entry.game_id));
+     auto* player_count = new QTableWidgetItem(QStringLiteral("%1").arg(entry.player_count));
+-    auto* version = new QTableWidgetItem(QString::fromStdString(entry.version));
+-
+-    const bool enabled = Common::GetScmDescStr() == entry.version;
++    const bool enabled = entry.version == NetPlay::COMPAT_ID;
++    auto* version =
++        new QTableWidgetItem(enabled ? tr("Compatible") : QString::fromStdString(entry.version));
+ 
+     for (const auto& item : {region, name, password, in_game, game_id, player_count, version})
+       item->setFlags(enabled ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags);
+diff --git a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
+index 71b671d173..ac1159ca84 100644
+--- a/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
++++ b/Source/Core/DolphinQt/XDNetplay/XDLauncherDialog.cpp
+@@ -48,7 +48,6 @@
+ #include "Common/IniFile.h"
+ #include "Common/IOFile.h"
+ #include "Common/StringUtil.h"
+-#include "Common/Version.h"
+ 
+ #include "Core/Config/MainSettings.h"
+ #ifdef HAS_LIBMGBA
+@@ -60,18 +59,19 @@
+ #include "Core/HW/GBACore.h"
+ 
+ #include "Core/HW/GBAPad.h"
+-#include "InputCommon/ControllerEmu/ControllerEmu.h"
+-#include "InputCommon/ControllerInterface/ControllerInterface.h"
+-#include "InputCommon/InputConfig.h"
++#include "Core/NetPlayProto.h"
+ #include "DolphinQt/Config/Mapping/MappingWindow.h"
+ #include "DolphinQt/QtUtils/ModalMessageBox.h"
+ #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
+ #include "DolphinQt/QtUtils/QueueOnObject.h"
+ #include "DolphinQt/Settings.h"
+ #include "DolphinQt/XDNetplay/TeamEditorDialog.h"
+-#include "UICommon/XDNetplay/TeamInjector.h"
+ #include "DolphinQt/XDNetplay/XDNetplayConfig.h"
+ #include "DolphinQt/XDNetplay/XDStyleCombo.h"
++#include "InputCommon/ControllerEmu/ControllerEmu.h"
++#include "InputCommon/ControllerInterface/ControllerInterface.h"
++#include "InputCommon/InputConfig.h"
++#include "UICommon/XDNetplay/TeamInjector.h"
+ 
+ #include "UICommon/GameFile.h"
+ #include "UICommon/NetPlayIndex.h"
+@@ -299,9 +299,8 @@ void PreparePublishConfig(bool open_challenge)
+ //
+ // The rules are deliberately dumb so that both platforms reach the same answer
+ // and a failed match is explainable:
+-//   * same build -- netplay only connects between identical git hashes
+-//     (GetScmRevGitStr), and the index keys on GetScmDescStr, so a foreign
+-//     build's room is unjoinable by construction. The server-side filter
++//   * same NetPlay::COMPAT_ID -- the handshake refuses any other, and the
++//     index stores it as the room's version. The server-side filter
+ //     already asks for this; re-checking costs nothing and the index is a
+ //     third-party service we do not control.
+ //   * looks like Pokemon XD (see XDNetplay::LooksLikeXdSession -- the index's
+@@ -317,7 +316,7 @@ std::optional<NetPlaySession> PickMatch(const std::vector<NetPlaySession>& sessi
+ {
+   for (const NetPlaySession& session : sessions)
+   {
+-    if (session.version != Common::GetScmDescStr())
++    if (session.version != NetPlay::COMPAT_ID)
+       continue;
+     if (!XDNetplay::LooksLikeXdSession(session.game_id))
+       continue;
+@@ -1520,7 +1519,7 @@ void XDLauncherDialog::OnSearchForMatch()
+     // XDNetplay::LooksLikeXdSession), so a server-side game filter would drop
+     // valid rooms. No region filter either -- we want any opponent, anywhere.
+     std::map<std::string, std::string> filters;
+-    filters["version"] = Common::GetScmDescStr();
++    filters["version"] = NetPlay::COMPAT_ID;
+     filters["in_game"] = "0";
+     filters["password"] = "0";
+ 
+diff --git a/Source/Core/UICommon/NetPlayIndex.cpp b/Source/Core/UICommon/NetPlayIndex.cpp
+index 1d4b5e0b8a..a136c3e631 100644
+--- a/Source/Core/UICommon/NetPlayIndex.cpp
++++ b/Source/Core/UICommon/NetPlayIndex.cpp
+@@ -12,9 +12,9 @@
+ 
+ #include "Common/Common.h"
+ #include "Common/HttpRequest.h"
+-#include "Common/Version.h"
+ 
+ #include "Core/Config/NetplaySettings.h"
++#include "Core/NetPlayProto.h"
+ 
+ NetPlayIndex::NetPlayIndex() = default;
+ 
+@@ -169,7 +169,7 @@ bool NetPlayIndex::Add(const NetPlaySession& session)
+           "&password=" + std::to_string(session.has_password) + "&method=" + session.method +
+           "&server_id=" + session.server_id + "&in_game=" + std::to_string(session.in_game) +
+           "&port=" + std::to_string(session.port) + "&player_count=" +
+-          std::to_string(session.player_count) + "&version=" + Common::GetScmDescStr(),
++          std::to_string(session.player_count) + "&version=" + NetPlay::COMPAT_ID,
+       {{"X-Is-Dolphin", "1"}}, Common::HttpRequest::AllowedReturnCodes::All);
+ 
+   if (!response.has_value())
+diff --git a/Source/UnitTests/Core/.gitattributes b/Source/UnitTests/Core/.gitattributes
+new file mode 100644
+index 0000000000..ec4446d503
+--- /dev/null
++++ b/Source/UnitTests/Core/.gitattributes
+@@ -0,0 +1 @@
++NetPlayCompat/*.bin binary
+diff --git a/Source/UnitTests/Core/CMakeLists.txt b/Source/UnitTests/Core/CMakeLists.txt
+index 30aeae4477..201ac07b66 100644
+--- a/Source/UnitTests/Core/CMakeLists.txt
++++ b/Source/UnitTests/Core/CMakeLists.txt
+@@ -2,6 +2,9 @@ add_dolphin_test(MMIOTest MMIOTest.cpp)
+ add_dolphin_test(PageFaultTest PageFaultTest.cpp)
+ add_dolphin_test(CoreTimingTest CoreTimingTest.cpp)
+ add_dolphin_test(PatchAllowlistTest PatchAllowlistTest.cpp)
++add_dolphin_test(NetPlayCompatTest NetPlayCompatTest.cpp)
++target_compile_definitions(NetPlayCompatTest PRIVATE
++  NETPLAY_COMPAT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/NetPlayCompat")
+ 
+ add_dolphin_test(DSPAcceleratorTest DSP/DSPAcceleratorTest.cpp)
+ add_dolphin_test(DSPAssemblyTest
+diff --git a/Source/UnitTests/Core/NetPlayCompat/README.md b/Source/UnitTests/Core/NetPlayCompat/README.md
+new file mode 100644
+index 0000000000..baf33d306e
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompat/README.md
+@@ -0,0 +1,21 @@
++# Netplay reference files
++
++`NetPlayCompatTest.cpp` builds each of these from fixed inputs and compares every byte. A port runs
++the same test against the same files. All data is made up: no ROM, BIOS, disc or save dump content.
++
++| File | What it is | Input |
++|---|---|---|
++| `connect.bin` | connect message | `ReferenceConnect()` |
++| `startgame.bin` | StartGame message, with its message id | `ReferenceSettings()` |
++| `team.txt` | Showdown team | this is the input |
++| `team_payload.txt` | TeamData text for that team | `team.txt`, name, model, raise flag |
++| `template.bin` | made-up empty Emerald save | `ReferenceTemplate()` |
++| `party_save.bin` | `template.bin` with the team written in | `team.txt` |
++| `bundle.bin` | party bundle taken from `party_save.bin` | |
++| `bundle_payload.txt` | TeamData text for that bundle | |
++| `bundle_save.bin` | save the host builds from the bundle | `template.bin`, `bundle.bin` |
++| `hashes.txt` | XD state, pad input and patch hashes | `ReferenceMem1()` and the test's inputs |
++
++If a file has to change, raise `NetPlay::COMPAT_ID` (`Source/Core/Core/NetPlayProto.h`), then run the
++test once with `ORRELINK_COMPAT_WRITE=1`. `ORRELINK_COMPAT_DIR` points the test at another copy of
++this folder; `gen3data.json` is read from there first, then from `Data/Sys/XDNetplay`.
+diff --git a/Source/UnitTests/Core/NetPlayCompat/bundle.bin b/Source/UnitTests/Core/NetPlayCompat/bundle.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d7a36ed500fabac2e8d95f940b2cd42342f5436
+GIT binary patch
+literal 617
+zcmZQ(U|>iKGZ8YpVrj7V@xv!qUof0}bd!l`_ny7`{{R2az&o3PA*ne;>0HxpCHG0J
+zM#r0vDz#6LQ(95WtF*d~S1G&=h?_w8CG(2fPqH93&`5?9h8)Hm#;J@Nj2jqEGu&jz
+zh1zlU-0m~S5AO#Wjj*GuoPi;tiTB<DpxziDR&8ofVtc@^v>0edOw)d5=ekdGLE@=R
+z5lU%IDM~K0WSKyA7%_AJp$9`I!*+%lK$3-l_X)@!#}6MndG7FD6gzgDWMDA8^7HE{
+z?bEMKub5onxsq`OMC%?gxl(g=*Oi3%hF7fanSjMW;vfvN!<T^(2yz&vG0bGx#_$;=
+QGzy3e0caZf&j5-P00=6EI{*Lx
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompat/bundle_payload.txt b/Source/UnitTests/Core/NetPlayCompat/bundle_payload.txt
+new file mode 100644
+index 0000000000..05ad100ff7
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompat/bundle_payload.txt
+@@ -0,0 +1,3 @@
++SaveBundle: AwAAAGZWNBIx1DkwvePh5NXoAMni2QICu7y9vv///wANmwAAYoNUIs6CuyJHkgUyx4PFIoeQHiKofQ0iq34NIleGDSJXgg0iV4LpA6h98h1Xgg0iAAAAAGQAbAFsAZUBKAGwAMsA2QBtVjQSMdQ5MM3Ou8zHw7////8CAru8vb7///8AincAAFiCDd6ggg0iXIINIiWCgCIG4A8io30NIlyCvwNDfvKdXIINImWCWCJmgmQiRJodAgAAAAAyAIgAiABIAGkAtwCYAGkABAAN5DHUOTDHw8bJzsO9////AgK7vL2+////ALjJAAA11Pn1yivL6zXUNNQM1GjUNdQ01C3ENNR81brUYJ8x1DreNNQ11DTUNdQ01DXUNNQAAAAATQABAQEBbACWAJkAtgDzAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALu8vb7/////ADHUOTA=
++Model: 12
++
+diff --git a/Source/UnitTests/Core/NetPlayCompat/bundle_save.bin b/Source/UnitTests/Core/NetPlayCompat/bundle_save.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9fe37ce9abd0ac44dd834970205850e6ec9d41b
+GIT binary patch
+literal 131072
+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
+P5P$##AOHafSc$+Nn~ibz
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompat/connect.bin b/Source/UnitTests/Core/NetPlayCompat/connect.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3e202f3f8a34878307bcf85382fa28438a43929
+GIT binary patch
+literal 115
+zcmZQzU=YkNDoV}C%*)nI&d)7KEYUS&016rafi4g$grpXiC=?VV0|hw)^0N=GRPfJB
+j1#*}nVyp&wKnUb(7#JEEo0yuJTUaJ0C8wmO;o<`TXBr#W
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompat/hashes.txt b/Source/UnitTests/Core/NetPlayCompat/hashes.txt
+new file mode 100644
+index 0000000000..6c19a69e70
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompat/hashes.txt
+@@ -0,0 +1,5 @@
++xd-context seed=44a95854 jb=ae1f2846 flags=78849001 ctx=804a1744 crcA=e3e9c727 crcB=6641a3e3 crcC=8ac1683f hash=c2ab8c77
++xd-slot seed=44a95854 jb=ae1f2846 flags=78849001 ctx=804aaaa8 crcA=e3e9c727 crcB=8086bc35 crcC=8ac1683f hash=cdcb5756
++xd-no-battle seed=44a95854 jb=ae1f2846 flags=78849001 ctx=00000000 crcA=e3e9c727 crcB=00000000 crcC=8ac1683f hash=8a6d5b3d
++pads gc=385231f8 gc+gba+gba=36e5660b
++patches crc32=7be41ecf patches=1 lines=1
+diff --git a/Source/UnitTests/Core/NetPlayCompat/party_save.bin b/Source/UnitTests/Core/NetPlayCompat/party_save.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..31151beb5c91faf6f05bcc098674a392564fcd37
+GIT binary patch
+literal 131072
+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
+L0uX?JLInN+<0<mF
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompat/startgame.bin b/Source/UnitTests/Core/NetPlayCompat/startgame.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4fa79af4924c1f608e050c9795259dcb841c4cb
+GIT binary patch
+literal 280
+zcmZ3$$i&RT$iTqB#>l|P!okA`q!=3*7+8QpK)}SnXup7gfzfW}%vnG#2NeGY(f@&f
+zkw-#>kylEckxxd8kzY=iQ9!|fQBcX4QAov%QCQ8AQAERrQB=#GQB21PWHK1Z+r`4!
+zjG95!|E{iXvTp#|0u?n%nFeA50TT#=gdG!r(hQ8YRofwofV@;^MUWEa&|pWfP7Z!C
+zSru&~O9ywq(3s?`!ixH~-YK&et=zDE-_bLdZ#{hR{@Y&`ZXrnpbv;uXXRpAB__W-T
+f>ZZ;K)8{Q+vw7FS6X&lncCJ4AzAVH@fPoPJQaC%&
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompat/team.txt b/Source/UnitTests/Core/NetPlayCompat/team.txt
+new file mode 100644
+index 0000000000..9a4098613c
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompat/team.txt
+@@ -0,0 +1,29 @@
++Compat One (Metagross) @ Leftovers
++Ability: Clear Body
++Level: 100
++Adamant Nature
++EVs: 252 HP / 252 Atk / 4 SpD
++- Meteor Mash
++- Earthquake
++- Explosion
++- Protect
++
++Starmie @ Lum Berry
++Ability: Natural Cure
++Level: 50
++Timid Nature
++EVs: 4 HP / 252 SpA / 252 Spe
++IVs: 0 Atk
++- Surf
++- Thunderbolt
++- Ice Beam
++- Recover
++
++Milotic (F) @ Sitrus Berry
++Ability: Marvel Scale
++Level: 77
++Shiny: Yes
++Calm Nature
++Happiness: 10
++- Surf
++- Toxic
+diff --git a/Source/UnitTests/Core/NetPlayCompat/team_payload.txt b/Source/UnitTests/Core/NetPlayCompat/team_payload.txt
+new file mode 100644
+index 0000000000..114513abcb
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompat/team_payload.txt
+@@ -0,0 +1,33 @@
++Name: Tester
++Model: 12
++RaiseLevel100: 1
++
++Compat One (Metagross) @ Leftovers
++Ability: Clear Body
++Level: 100
++Adamant Nature
++EVs: 252 HP / 252 Atk / 4 SpD
++- Meteor Mash
++- Earthquake
++- Explosion
++- Protect
++
++Starmie @ Lum Berry
++Ability: Natural Cure
++Level: 50
++Timid Nature
++EVs: 4 HP / 252 SpA / 252 Spe
++IVs: 0 Atk
++- Surf
++- Thunderbolt
++- Ice Beam
++- Recover
++
++Milotic (F) @ Sitrus Berry
++Ability: Marvel Scale
++Level: 77
++Shiny: Yes
++Calm Nature
++Happiness: 10
++- Surf
++- Toxic
+diff --git a/Source/UnitTests/Core/NetPlayCompat/template.bin b/Source/UnitTests/Core/NetPlayCompat/template.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..464db56c370a9e0a5cc58345d4e4caae22939f5a
+GIT binary patch
+literal 131072
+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
+KAb`Ms1-=0@T635H
+
+literal 0
+HcmV?d00001
+
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+new file mode 100644
+index 0000000000..942daa3296
+--- /dev/null
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -0,0 +1,850 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// Pins what two builds with the same NetPlay::COMPAT_ID must agree on. See NetPlayCompat/README.md.
++
++#include <gtest/gtest.h>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <filesystem>
++#include <functional>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include <SFML/Network/Packet.hpp>
++#include <enet/enet.h>
++#include <fmt/format.h>
++
++#include "Common/CommonTypes.h"
++#include "Common/Config/Config.h"
++#include "Common/ENet.h"
++#include "Common/FileUtil.h"
++#include "Common/IOFile.h"
++#include "Common/SFMLHelper.h"
++#include "Common/Version.h"
++#include "Core/Boot/Boot.h"
++#include "Core/Config/GraphicsSettings.h"
++#include "Core/Config/MainSettings.h"
++#include "Core/Config/NetplaySettings.h"
++#include "Core/ConfigManager.h"
++#include "Core/HLE/HLE_XD.h"
++#include "Core/HW/GBACore.h"
++#include "Core/HW/Memmap.h"
++#include "Core/NetPlayClient.h"
++#include "Core/NetPlayPackets.h"
++#include "Core/NetPlayServer.h"
++#include "Core/PatchEngine.h"
++#include "Core/PowerPC/PowerPC.h"
++#include "DiscIO/Enums.h"
++#include "InputCommon/GCPadStatus.h"
++#include "UICommon/GameFile.h"
++#include "UICommon/UICommon.h"
++#include "UICommon/XDNetplay/Gen3Data.h"
++#include "UICommon/XDNetplay/Gen3Mon.h"
++#include "UICommon/XDNetplay/Gen3Save.h"
++#include "UICommon/XDNetplay/MonFactory.h"
++#include "UICommon/XDNetplay/PartyBundle.h"
++#include "UICommon/XDNetplay/ShowdownParser.h"
++#include "UICommon/XDNetplay/TeamInjector.h"
++
++namespace
++{
++using namespace XDNetplay;
++
++// -- reference files ---------------------------------------------------------
++
++std::string ReferenceDir()
++{
++  if (const char* dir = std::getenv("ORRELINK_COMPAT_DIR"))
++    return std::string(dir) + "/";
++#ifdef NETPLAY_COMPAT_DIR
++  return NETPLAY_COMPAT_DIR "/";
++#else
++  return (std::filesystem::path(__FILE__).parent_path() / "NetPlayCompat").string() + "/";
++#endif
++}
++
++std::string ReadReference(const std::string& name)
++{
++  std::string data;
++  EXPECT_TRUE(File::ReadFileToString(ReferenceDir() + name, data)) << name;
++  return data;
++}
++
++std::string AsString(const std::vector<u8>& v)
++{
++  return {reinterpret_cast<const char*>(v.data()), v.size()};
++}
++
++std::string AsString(const sf::Packet& p)
++{
++  return {static_cast<const char*>(p.getData()), p.getDataSize()};
++}
++
++// Text files must not depend on how git checks out line endings.
++std::string WithoutCr(std::string s)
++{
++  std::erase(s, '\r');
++  return s;
++}
++
++void CheckReference(const std::string& name, const std::string& actual, bool text = false)
++{
++  if (std::getenv("ORRELINK_COMPAT_WRITE"))
++  {
++    File::IOFile(ReferenceDir() + name, "wb").WriteBytes(actual.data(), actual.size());
++    return;
++  }
++  const std::string expected = text ? WithoutCr(ReadReference(name)) : ReadReference(name);
++  ASSERT_EQ(expected.size(), actual.size()) << name;
++  for (size_t i = 0; i < actual.size(); ++i)
++  {
++    ASSERT_EQ(static_cast<u8>(expected[i]), static_cast<u8>(actual[i]))
++        << name << " differs at byte " << i;
++  }
++}
++
++// -- fixed inputs ------------------------------------------------------------
++
++NetPlay::ConnectRequest ReferenceConnect()
++{
++  return {.compat_id = NetPlay::COMPAT_ID,
++          .revision = "0000-000 Test ppc",
++          .player_name = "Pok\xC3\xA9 One",
++          .arch = "ppc",
++          .app_version = "0.0.0",
++          .git_revision = "0123456789abcdef0123456789abcdef01234567"};
++}
++
++constexpr NetPlay::StartGameInfo REFERENCE_INFO{.current_game = 0x01020304,
++                                                .initial_rtc = 0x0000000165432100};
++
++// Every field that travels holds a value it cannot have by accident.
++NetPlay::NetSettings ReferenceSettings()
++{
++  NetPlay::NetSettings s;
++  u32 n = 0;
++  const auto flag = [&n] { return (++n % 3) != 0; };
++  const auto number = [&n] { return static_cast<int>(0x01000000 + 0x010203 * ++n); };
++  s.cpu_thread = flag();
++  s.cpu_core = PowerPC::CPUCore::JITPPC;
++  s.enable_cheats = flag();
++  s.enable_hardcore = flag();
++  s.selected_language = number();
++  s.override_region_settings = flag();
++  s.dsp_hle = flag();
++  s.dsp_enable_jit = flag();
++  s.ram_override_enable = flag();
++  s.mem1_size = 0x01800000;
++  s.mem2_size = 0x04000000;
++  s.fallback_region = DiscIO::Region::PAL;
++  s.allow_sd_writes = flag();
++  s.oc_enable = flag();
++  s.oc_factor = 1.25f;
++  s.vi_oc_enable = flag();
++  s.vi_oc_factor = 0.3f;
++  s.exi_device.fill(ExpansionInterface::EXIDeviceType::MemoryCardFolder);
++  s.exi_device[ExpansionInterface::Slot::SP1] = ExpansionInterface::EXIDeviceType::None;
++  s.memcard_size_override = -1;
++  for (u32& value : s.sysconf_settings)
++    value = static_cast<u32>(number());
++  s.efb_access_enable = flag();
++  s.bbox_enable = flag();
++  s.force_progressive = flag();
++  s.efb_to_texture_enable = flag();
++  s.xfb_to_texture_enable = flag();
++  s.disable_copy_to_vram = flag();
++  s.immediate_xfb_enable = flag();
++  s.efb_emulate_format_changes = flag();
++  s.safe_texture_cache_color_samples = number();
++  s.perf_queries_enable = flag();
++  s.float_exceptions = flag();
++  s.divide_by_zero_exceptions = flag();
++  s.fprf = flag();
++  s.accurate_nans = flag();
++  s.accurate_fmadds = flag();
++  s.disable_icache = flag();
++  s.sync_on_skip_idle = flag();
++  s.sync_gpu = flag();
++  s.sync_gpu_max_distance = number();
++  s.sync_gpu_min_distance = -number();
++  s.sync_gpu_overclock = 1.0f;
++  s.jit_follow_branch = flag();
++  s.fast_disc_speed = flag();
++  s.mmu = flag();
++  s.fastmem = flag();
++  s.skip_ipl = flag();
++  s.load_ipl_dump = flag();
++  s.vertex_rounding = flag();
++  s.internal_resolution = number();
++  s.efb_scaled_copy = flag();
++  s.fast_depth_calc = flag();
++  s.enable_pixel_lighting = flag();
++  s.widescreen_hack = flag();
++  s.force_texture_filtering = TextureFilteringMode::Linear;
++  s.max_anisotropy = AnisotropicFilteringMode::Force4x;
++  s.force_true_color = flag();
++  s.disable_copy_filter = flag();
++  s.disable_fog = flag();
++  s.arbitrary_mipmap_detection = flag();
++  s.arbitrary_mipmap_detection_threshold = 14.0f;
++  s.enable_gpu_texture_decoding = flag();
++  s.defer_efb_copies = flag();
++  s.efb_access_tile_size = number();
++  s.efb_access_defer_invalidation = flag();
++  s.savedata_load = true;
++  s.savedata_write = flag();
++  s.savedata_sync_all_wii = flag();
++  s.strict_settings_sync = flag();
++  s.sync_codes = flag();
++  s.save_data_region = "USA";
++  s.golf_mode = flag();
++  s.use_fma = flag();
++  s.hide_remote_gbas = flag();
++  s.xd_deterministic_clock = true;
++  s.xd_clock_salt = 0x89ABCDEF;
++  s.xd_rng_seed = 0x76543210;
++  s.xd_multi_p1 = false;
++  s.xd_boot_copies = true;
++  for (size_t i = 0; i < sizeof(s.sram); ++i)
++    s.sram[i] = static_cast<u8>(i * 7 + 1);
++  return s;
++}
++
++// An Emerald save with made-up contents: a byte pattern in the PC boxes, zeros elsewhere.
++std::vector<u8> ReferenceTemplate()
++{
++  constexpr size_t SECTION = EmeraldSave::SECTION_SIZE;
++  std::vector<u8> raw(0x20000, 0);
++  for (u32 block = 0; block < 2; ++block)
++  {
++    for (u32 id = 0; id < EmeraldSave::SECTIONS_PER_BLOCK; ++id)
++    {
++      // Rotated like the game does, so the reader has to go by section id.
++      const u32 slot = (id + 3 + block) % EmeraldSave::SECTIONS_PER_BLOCK;
++      const size_t base = (block * EmeraldSave::SECTIONS_PER_BLOCK + slot) * SECTION;
++      const u32 length = EmeraldSave::EMERALD_SECTION_DATA_LENGTHS[id];
++      if (id == 0)
++      {
++        for (size_t i = 0; i < EmeraldSave::TRAINER_NAME_FIELD_SIZE; ++i)
++          raw[base + i] = i < 4 ? static_cast<u8>(0xBB + i) : 0xFF;  // "ABCD"
++        Gen3Bytes::WriteU32(raw.data(), base + EmeraldSave::TRAINER_ID_OFFSET, 0x3039D431);
++        Gen3Bytes::WriteU32(raw.data(), base + EmeraldSave::GAME_CODE_OFFSET, 0x5A5A1234);
++      }
++      else if (id >= 5)
++      {
++        for (u32 i = 0; i < length; ++i)
++          raw[base + i] = static_cast<u8>(i * 31 + id);
++      }
++      const size_t footer = base + EmeraldSave::SECTION_FOOTER_OFFSET;
++      Gen3Bytes::WriteU16(raw.data(), footer, id);
++      Gen3Bytes::WriteU16(raw.data(), footer + 2,
++                          EmeraldSave::SectionChecksum(raw.data(), base, length));
++      Gen3Bytes::WriteU32(raw.data(), footer + 4, EmeraldSave::SAVE_SIGNATURE);
++      Gen3Bytes::WriteU32(raw.data(), footer + 8, 7 + block);
++    }
++  }
++  return raw;
++}
++
++// A MEM1 image that reads as Pokemon XD in a battle. Every byte is a made-up pattern except the
++// disc id and the battle context cell.
++std::vector<u8> ReferenceMem1(u32 context_cell)
++{
++  std::vector<u8> mem(Memory::MEM1_SIZE_RETAIL);
++  u32 x = 0x12345678;
++  for (u8& byte : mem)
++  {
++    x = x * 1664525 + 1013904223;
++    byte = static_cast<u8>(x >> 24);
++  }
++  std::memcpy(mem.data(), "GXXE01", 6);
++  for (int i = 0; i < 4; ++i)
++    mem[0x4AF528 + i] = static_cast<u8>(context_cell >> (24 - 8 * i));
++  return mem;
++}
++
++std::optional<Gen3Data> LoadGen3Data()
++{
++  std::string json;
++  if (!File::ReadFileToString(ReferenceDir() + "gen3data.json", json))
++    File::ReadFileToString(ReferenceDir() + "../../../../Data/Sys/XDNetplay/gen3data.json", json);
++  return Gen3Data::FromJson(json);
++}
++
++std::string DigestLine(const char* name, const HLE_XD::XdDigest& d)
++{
++  return fmt::format("{} seed={:08x} jb={:08x} flags={:08x} ctx={:08x} crcA={:08x} crcB={:08x} "
++                     "crcC={:08x} hash={:08x}\n",
++                     name, d.seed, d.jb, d.flags, d.ctx, d.crc_a, d.crc_b, d.crc_c,
++                     HLE_XD::XdDigestHash(d));
++}
++}  // namespace
++
++// -- messages ----------------------------------------------------------------
++
++TEST(NetPlayCompat, ConnectBytes)
++{
++  sf::Packet packet;
++  NetPlay::WriteConnectRequest(packet, ReferenceConnect());
++  CheckReference("connect.bin", AsString(packet));
++
++  const NetPlay::ConnectRequest read = NetPlay::ReadConnectRequest(packet);
++  EXPECT_EQ(NetPlay::COMPAT_ID, read.compat_id);
++  EXPECT_EQ(ReferenceConnect().player_name, read.player_name);
++  EXPECT_EQ("ppc", read.arch);
++  EXPECT_EQ(ReferenceConnect().git_revision, read.git_revision);
++}
++
++TEST(NetPlayCompat, ConnectAgainstOldReleases)
++{
++  // 1.8.4 and older send hash, revision, name, arch.
++  const std::string hash = "1bb084964ece2a224d97a90cdf928fe8a975d672";
++  sf::Packet old_client;
++  old_client << hash << std::string("2512-1 Mac arm64") << std::string("Old")
++             << std::string("arm64");
++  EXPECT_NE(NetPlay::COMPAT_ID, NetPlay::ReadConnectRequest(old_client).compat_id);
++
++  // An old host reads one string and compares it with its own hash.
++  sf::Packet new_client;
++  NetPlay::WriteConnectRequest(new_client, NetPlay::LocalConnectRequest("New"));
++  std::string first;
++  new_client >> first;
++  EXPECT_EQ(NetPlay::COMPAT_ID, first);
++  EXPECT_NE(40u, first.size());
++}
++
++TEST(NetPlayCompat, StartGameBytes)
++{
++  const NetPlay::NetSettings settings = ReferenceSettings();
++  sf::Packet packet;
++  NetPlay::WriteStartGame(packet, REFERENCE_INFO, settings);
++  const std::string bytes = AsString(packet);
++  CheckReference("startgame.bin", bytes);
++
++  // Reading and writing again must give the same bytes: nothing is lost or reordered.
++  NetPlay::MessageID id;
++  packet >> id;
++  EXPECT_EQ(NetPlay::MessageID::StartGame, id);
++  NetPlay::StartGameInfo info;
++  NetPlay::NetSettings read;
++  NetPlay::ReadStartGame(packet, info, read);
++  EXPECT_TRUE(static_cast<bool>(packet));
++  EXPECT_TRUE(packet.endOfPacket());
++  sf::Packet again;
++  NetPlay::WriteStartGame(again, info, read);
++  EXPECT_EQ(bytes, AsString(again));
++
++  EXPECT_EQ(1.25f, read.oc_factor);
++  EXPECT_EQ(0.3f, read.vi_oc_factor);
++  EXPECT_EQ(1.0f, read.sync_gpu_overclock);
++  EXPECT_EQ(14.0f, read.arbitrary_mipmap_detection_threshold);
++  // 1.0f in network byte order; a float copied from a little-endian host would be 00 00 80 3f.
++  EXPECT_NE(std::string::npos, bytes.find(std::string("\x3f\x80\x00\x00", 4)));
++  EXPECT_EQ(std::string::npos, bytes.find(std::string("\x00\x00\x80\x3f", 4)));
++}
++
++// -- teams and saves ---------------------------------------------------------
++
++TEST(NetPlayCompat, TeamsAndSaves)
++{
++  const std::string text = WithoutCr(ReadReference("team.txt"));
++  const std::string payload = BuildTeamSubmissionPayload(text, "Tester", 12, true);
++  CheckReference("team_payload.txt", payload, true);
++  const TeamSubmission submission = ParseTeamSubmissionPayload(payload);
++  // The parser leaves trimming to its callers.
++  EXPECT_EQ("Tester", EmeraldSave::SanitizeTrainerName(submission.trainer_name));
++  EXPECT_EQ(12, submission.model);
++  EXPECT_TRUE(submission.raise_to_level_100);
++  EXPECT_EQ(text, submission.showdown_text);
++
++  const auto data = LoadGen3Data();
++  ASSERT_TRUE(data);
++  CheckReference("template.bin", AsString(ReferenceTemplate()));
++  std::string error;
++  auto save = EmeraldSave::Create(ReferenceTemplate(), &error);
++  ASSERT_TRUE(save) << error;
++  EXPECT_TRUE(save->VerifyAllChecksums().empty());
++
++  std::vector<Gen3Mon> party;
++  for (const ShowdownSet& set : ShowdownParser::ParseTeam(text))
++  {
++    const auto mon =
++        MonFactory::Build(set, *data, save->GetTrainerName(), save->GetTrainerId(), &error);
++    ASSERT_TRUE(mon) << error;
++    party.push_back(*mon);
++  }
++  ASSERT_EQ(3u, party.size());
++  ASSERT_TRUE(save->WriteParty(party));
++  EXPECT_TRUE(save->VerifyAllChecksums().empty());
++  CheckReference("party_save.bin", AsString(save->ToBytes()));
++
++  const auto bundle = PartyBundle::Extract(*save, &error);
++  ASSERT_TRUE(bundle) << error;
++  CheckReference("bundle.bin", AsString(*bundle));
++  const std::string bundle_payload = BuildBundleSubmissionPayload(*bundle, 12, false);
++  CheckReference("bundle_payload.txt", bundle_payload, true);
++  EXPECT_EQ(bundle, ParseTeamSubmissionPayload(bundle_payload).save_bundle);
++
++  const auto built = PartyBundle::BuildSave(ReferenceTemplate(), *bundle, &error);
++  ASSERT_TRUE(built) << error;
++  EXPECT_TRUE(built->VerifyAllChecksums().empty());
++  CheckReference("bundle_save.bin", AsString(built->ToBytes()));
++}
++
++// -- hashes ------------------------------------------------------------------
++
++TEST(NetPlayCompat, Hashes)
++{
++  std::string out;
++  // The context base, a trainer's active slot in the second context, and no battle.
++  out += DigestLine("xd-context", HLE_XD::ComputeXdDigest(ReferenceMem1(0x804A1744)));
++  out += DigestLine("xd-slot", HLE_XD::ComputeXdDigest(ReferenceMem1(0x804AAAA8)));
++  out += DigestLine("xd-no-battle", HLE_XD::ComputeXdDigest(ReferenceMem1(0)));
++
++  std::vector<u8> other = ReferenceMem1(0x804A1744);
++  other[3] = 'P';
++  EXPECT_FALSE(HLE_XD::ComputeXdDigest(other).is_xd);
++  EXPECT_FALSE(HLE_XD::ComputeXdDigest(std::span<const u8>()).is_xd);
++
++  GCPadStatus pad{};
++  pad.button = 0x1234;
++  pad.stickX = 1;
++  pad.stickY = 2;
++  pad.substickX = 3;
++  pad.substickY = 4;
++  pad.triggerLeft = 5;
++  pad.triggerRight = 6;
++  pad.analogA = 7;
++  pad.analogB = 8;
++  pad.isConnected = true;
++  u32 h = NetPlay::MixPadEntry(0, 0, pad, false);
++  out += fmt::format("pads gc={:08x}", h);
++  h = NetPlay::MixPadEntry(h, 1, pad, true);
++  h = NetPlay::MixPadEntry(h, 2, pad, true);
++  out += fmt::format(" gc+gba+gba={:08x}\n", h);
++
++  PatchEngine::Patch patch;
++  patch.name = "Any name";
++  patch.enabled = true;
++  patch.entries.emplace_back(PatchEngine::PatchType::Patch32Bit, 0x80001234, 0x60000000);
++  std::vector<PatchEngine::Patch> patches{patch};
++  const auto print = PatchEngine::FingerprintPatches(patches);
++  out += fmt::format("patches crc32={:08x} patches={} lines={}\n", print.crc32, print.patches,
++                     print.lines);
++  CheckReference("hashes.txt", out, true);
++
++  // Names do not count, disabled patches do not count, a different write does.
++  patches[0].name = "Another name";
++  patches.push_back(patch);
++  patches[1].enabled = false;
++  EXPECT_EQ(print, PatchEngine::FingerprintPatches(patches));
++  patches[0].entries[0].value ^= 1;
++  EXPECT_NE(print, PatchEngine::FingerprintPatches(patches));
++}
++
++// -- rules -------------------------------------------------------------------
++
++TEST(NetPlayCompat, HostCoreThisBuildDoesNotHave)
++{
++  using PowerPC::CPUCore;
++  EXPECT_EQ(6, static_cast<int>(CPUCore::JITPPC));
++  const auto available = PowerPC::AvailableCPUCores();
++  for (const CPUCore core : available)
++  {
++    EXPECT_EQ(core, NetPlay::LocalCoreFor(core, true));
++    EXPECT_EQ(core, NetPlay::LocalCoreFor(core, false));
++  }
++  for (const CPUCore core : {CPUCore::JIT64, CPUCore::JITARM64, CPUCore::JITPPC})
++  {
++    if (std::ranges::find(available, core) != available.end())
++      continue;
++    EXPECT_EQ(PowerPC::DefaultCPUCore(), NetPlay::LocalCoreFor(core, true));
++    EXPECT_EQ(CPUCore::CachedInterpreter, NetPlay::LocalCoreFor(core, false));
++  }
++}
++
++#if defined(HAS_LIBMGBA) && !defined(_WIN32)
++TEST(NetPlayCompat, GbaClockIgnoresTheTimeZone)
++{
++  const char* const old_tz = std::getenv("TZ");
++  const std::string restore = old_tz ? old_tz : "";
++  // 2026-03-08 and 2026-03-29 are the US and EU daylight saving days, 2026-11-01 the US end.
++  for (const u64 day : {0u, 20520u, 20541u, 20758u, 20818u})
++  {
++    const u64 start = HW::GBA::NetPlayRTCStart(day * 86400 + 9000);
++    EXPECT_EQ(day * 86400 + 43200, start);
++    for (const u64 elapsed : {0u, 59u, 3600u, 5u * 3600u + 61u})
++    {
++      std::map<std::string, std::string> seen;
++      for (const char* zone : {"UTC0", "America/Los_Angeles", "Europe/Berlin", "Asia/Kolkata",
++                               "Pacific/Auckland", "America/Sao_Paulo"})
++      {
++        setenv("TZ", zone, 1);
++        tzset();
++        const time_t t = HW::GBA::LocalTimeShowing(start + elapsed);
++        std::tm shown{};
++        localtime_r(&t, &shown);
++        std::array<char, 64> text{};
++        std::strftime(text.data(), text.size(), "%Y-%m-%d %w %H:%M:%S", &shown);
++        seen[text.data()] = zone;
++      }
++      EXPECT_EQ(1u, seen.size()) << "day " << day << " elapsed " << elapsed;
++    }
++  }
++  if (old_tz)
++    setenv("TZ", restore.c_str(), 1);
++  else
++    unsetenv("TZ");
++  tzset();
++}
++#endif
++
++// -- a real room over localhost ----------------------------------------------
++
++namespace
++{
++class TestUI final : public NetPlay::NetPlayUI
++{
++public:
++  std::shared_ptr<const UICommon::GameFile> game;
++  std::mutex mutex;
++  std::string chat;
++  std::atomic<int> started{0};
++  std::atomic<int> aborted{0};
++
++  std::string Chat()
++  {
++    std::lock_guard lk(mutex);
++    return chat;
++  }
++
++  void BootGame(const std::string&, std::unique_ptr<BootSessionData>) override {}
++  void StopGame() override {}
++  bool IsHosting() const override { return true; }
++  void Update() override {}
++  void AppendChat(const std::string& msg) override
++  {
++    std::lock_guard lk(mutex);
++    chat += msg + "\n";
++  }
++  NetPlay::XdTeamResult OnTeamSubmission(const std::string&, const std::string&,
++                                         const NetPlay::XdTeamTarget&) override
++  {
++    return {};
++  }
++  bool OnXdGuestSlotReset() override { return true; }
++  void OnRoomClosed() override {}
++  void OnMsgChangeGame(const NetPlay::SyncIdentifier&, const std::string&) override {}
++  void OnMsgChangeGBARom(int, const NetPlay::GBAConfig&) override {}
++  void OnMsgStartGame() override { ++started; }
++  void OnMsgStopGame() override {}
++  void OnMsgPowerButton() override {}
++  void OnPlayerConnect(const std::string&) override {}
++  void OnPlayerDisconnect(const std::string&) override {}
++  void OnPadBufferChanged(u32) override {}
++  void OnHostInputAuthorityChanged(bool) override {}
++  void OnDesync(u32, const std::string&) override {}
++  void OnConnectionLost() override {}
++  void OnConnectionError(const std::string& msg) override { AppendChat("error: " + msg); }
++  void OnTraversalError(Common::TraversalClient::FailureReason) override {}
++  void OnTraversalStateChanged(Common::TraversalClient::State) override {}
++  void OnGameStartAborted() override { ++aborted; }
++  void OnGolferChanged(bool, const std::string&) override {}
++  void OnTtlDetermined(u8) override {}
++  bool IsRecording() override { return false; }
++  std::shared_ptr<const UICommon::GameFile>
++  FindGameFile(const NetPlay::SyncIdentifier&, NetPlay::SyncIdentifierComparison* found) override
++  {
++    if (found)
++      *found = NetPlay::SyncIdentifierComparison::SameGame;
++    return game;
++  }
++  std::string FindGBARomPath(const std::array<u8, 20>&, std::string_view, int) override
++  {
++    return {};
++  }
++  void ShowGameDigestDialog(const std::string&) override {}
++  void SetGameDigestProgress(int, int) override {}
++  void SetGameDigestResult(int, const std::string&) override {}
++  void AbortGameDigest() override {}
++  void OnIndexAdded(bool, std::string) override {}
++  void OnIndexRefreshFailed(std::string) override {}
++  void ShowChunkedProgressDialog(const std::string&, u64, std::span<const int>) override {}
++  void HideChunkedProgressDialog() override {}
++  void SetChunkedProgress(int, u64) override {}
++  void SetHostWiiSyncData(std::vector<u64>, std::string) override {}
++};
++
++// A guest made of raw packets, so it can be any version and give any answer.
++class RawGuest
++{
++public:
++  explicit RawGuest(u16 port)
++  {
++    m_host = enet_host_create(nullptr, 1, NetPlay::CHANNEL_COUNT, 0, 0);
++    ENetAddress address{};
++    enet_address_set_host(&address, "127.0.0.1");
++    address.port = port;
++    m_peer = enet_host_connect(m_host, &address, NetPlay::CHANNEL_COUNT, 0);
++  }
++  ~RawGuest()
++  {
++    enet_peer_disconnect_now(m_peer, 0);
++    enet_host_destroy(m_host);
++  }
++  RawGuest(const RawGuest&) = delete;
++  RawGuest& operator=(const RawGuest&) = delete;
++
++  void Send(const sf::Packet& packet)
++  {
++    enet_peer_send(
++        m_peer, NetPlay::DEFAULT_CHANNEL,
++        enet_packet_create(packet.getData(), packet.getDataSize(), ENET_PACKET_FLAG_RELIABLE));
++    enet_host_flush(m_host);
++  }
++
++  // Hands each packet to `wanted` until it returns true. False after 5 seconds.
++  bool WaitFor(const std::function<bool(sf::Packet&)>& wanted, bool want_connect = false)
++  {
++    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
++    while (std::chrono::steady_clock::now() < end)
++    {
++      ENetEvent event;
++      if (enet_host_service(m_host, &event, 20) <= 0)
++        continue;
++      if (event.type == ENET_EVENT_TYPE_CONNECT && want_connect)
++        return true;
++      if (event.type != ENET_EVENT_TYPE_RECEIVE)
++        continue;
++      sf::Packet packet;
++      packet.append(event.packet->data, event.packet->dataLength);
++      enet_packet_destroy(event.packet);
++      if (wanted && wanted(packet))
++        return true;
++    }
++    return false;
++  }
++
++  std::optional<NetPlay::ConnectionError> Join(const sf::Packet& hello)
++  {
++    if (!WaitFor(nullptr, true))
++      return std::nullopt;
++    Send(hello);
++    std::optional<NetPlay::ConnectionError> answer;
++    WaitFor([&](sf::Packet& packet) {
++      NetPlay::ConnectionError error;
++      packet >> error;
++      answer = error;
++      return true;
++    });
++    return answer;
++  }
++
++private:
++  ENetHost* m_host = nullptr;
++  ENetPeer* m_peer = nullptr;
++};
++
++template <typename F>
++bool Eventually(const F& condition)
++{
++  for (int i = 0; i < 250; ++i)
++  {
++    if (condition())
++      return true;
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++  }
++  return false;
++}
++
++class NetPlayRoom : public testing::Test
++{
++protected:
++  void SetUp() override
++  {
++    m_dir = File::CreateTempDir();
++    ASSERT_FALSE(m_dir.empty());
++    UICommon::SetUserDirectory(m_dir);
++    Config::Init();
++    SConfig::Init();
++    UICommon::CreateDirectories();
++    Config::SetCurrent(Config::NETPLAY_SAVEDATA_LOAD, false);
++    Config::SetCurrent(Config::NETPLAY_SYNC_CODES, false);
++    Config::SetCurrent(Config::NETPLAY_USE_INDEX, false);
++    Config::SetCurrent(Config::MAIN_CPU_THREAD, true);
++    Config::SetCurrent(Config::MAIN_OVERCLOCK, 1.5f);
++
++    // An empty GameCube disc image: only the game id and the magic number of the header are set.
++    std::string disc(0x8000, '\0');
++    disc.replace(0, 6, "GXXE01");
++    disc.replace(0x1C, 4, "\xC2\x33\x9F\x3D");
++    const std::string path = m_dir + "/made-up.iso";
++    File::IOFile(path, "wb").WriteBytes(disc.data(), disc.size());
++    m_ui.game = std::make_shared<UICommon::GameFile>(path);
++    ASSERT_EQ("GXXE01", m_ui.game->GetGameID());
++
++    m_server =
++        std::make_unique<NetPlay::NetPlayServer>(0, false, &m_ui, NetPlay::NetTraversalConfig{});
++    ASSERT_TRUE(m_server->is_connected);
++    m_client = std::make_unique<NetPlay::NetPlayClient>("127.0.0.1", m_server->GetPort(), &m_ui,
++                                                        "Host", NetPlay::NetTraversalConfig{});
++    ASSERT_TRUE(m_client->IsConnected()) << m_ui.Chat();
++    m_id.game_id = "GXXE01";
++    m_server->ChangeGame(m_id, "Pokemon XD (GXXE01)");
++  }
++  void TearDown() override
++  {
++    m_client.reset();
++    m_server.reset();
++    SConfig::Shutdown();
++    Config::Shutdown();
++    File::DeleteDirRecursively(m_dir);
++  }
++
++  sf::Packet Hello(const char* arch)
++  {
++    NetPlay::ConnectRequest request = NetPlay::LocalConnectRequest("Guest");
++    request.arch = arch;
++    sf::Packet packet;
++    NetPlay::WriteConnectRequest(packet, request);
++    return packet;
++  }
++
++  // Answers the host's patch check, then waits for StartGame.
++  std::optional<NetPlay::NetSettings> StartWith(RawGuest& guest, u32 crc_error,
++                                                NetPlay::StartGameInfo* info = nullptr)
++  {
++    // Join() returns before the host finishes its side.
++    EXPECT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++    EXPECT_TRUE(m_server->RequestStartGame());
++    std::optional<NetPlay::NetSettings> out;
++    guest.WaitFor([&](sf::Packet& packet) {
++      NetPlay::MessageID id;
++      packet >> id;
++      if (id == NetPlay::MessageID::PatchCheck)
++      {
++        u32 token = 0;
++        packet >> token;
++        const auto print = PatchEngine::FingerprintGamePatches("GXXE01", 0);
++        // An answer to an earlier start must not count.
++        for (const u32 t : {token - 1, token})
++        {
++          sf::Packet reply;
++          reply << NetPlay::MessageID::PatchCheck << t << (print.crc32 ^ crc_error)
++                << print.patches;
++          guest.Send(reply);
++        }
++        return crc_error != 0;
++      }
++      if (id != NetPlay::MessageID::StartGame)
++        return false;
++      NetPlay::StartGameInfo read_info;
++      NetPlay::NetSettings settings;
++      NetPlay::ReadStartGame(packet, read_info, settings);
++      EXPECT_TRUE(static_cast<bool>(packet) && packet.endOfPacket());
++      if (info)
++        *info = read_info;
++      out = settings;
++      return true;
++    });
++    return out;
++  }
++
++  std::string m_dir;
++  TestUI m_ui;
++  NetPlay::SyncIdentifier m_id;
++  std::unique_ptr<NetPlay::NetPlayServer> m_server;
++  std::unique_ptr<NetPlay::NetPlayClient> m_client;
++};
++const char* OtherArch()
++{
++  return std::string(NetPlay::LocalCpuArch()) == "ppc" ? "arm64" : "ppc";
++}
++}  // namespace
++
++TEST_F(NetPlayRoom, RefusesOldReleases)
++{
++  sf::Packet hello;
++  hello << std::string("1bb084964ece2a224d97a90cdf928fe8a975d672")
++        << std::string("2512-1 Mac arm64") << std::string("Old") << std::string("arm64");
++  RawGuest guest(m_server->GetPort());
++  EXPECT_EQ(NetPlay::ConnectionError::VersionMismatch, guest.Join(hello));
++}
++
++// Host and guest are both this build: every message goes through the real client.
++TEST_F(NetPlayRoom, TwoRealClientsStart)
++{
++  TestUI guest_ui;
++  guest_ui.game = m_ui.game;
++  NetPlay::NetPlayClient guest("127.0.0.1", m_server->GetPort(), &guest_ui, "Guest",
++                               NetPlay::NetTraversalConfig{});
++  ASSERT_TRUE(guest.IsConnected()) << guest_ui.Chat();
++  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++  EXPECT_TRUE(m_server->RequestStartGame());
++  EXPECT_TRUE(Eventually([&] { return m_ui.started == 1 && guest_ui.started == 1; }))
++      << m_ui.Chat();
++  EXPECT_EQ(1.5f, guest.GetNetSettings().oc_factor);
++  EXPECT_EQ(0, m_ui.aborted);
++}
++
++TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello(OtherArch())));
++  NetPlay::StartGameInfo info;
++  const auto settings = StartWith(guest, 0, &info);
++  ASSERT_TRUE(settings) << m_ui.Chat();
++  EXPECT_TRUE(settings->xd_deterministic_clock);
++  EXPECT_FALSE(settings->cpu_thread);
++  EXPECT_EQ(1.5f, settings->oc_factor);
++  EXPECT_NE(0u, info.initial_rtc);
++  EXPECT_TRUE(Eventually([&] { return m_ui.started == 1; }));
++  EXPECT_EQ(0, m_ui.aborted);
++}
++
++TEST_F(NetPlayRoom, DifferentPatchesStopTheStart)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello(OtherArch())));
++  EXPECT_FALSE(StartWith(guest, 1));
++  EXPECT_TRUE(Eventually([&] { return m_ui.aborted == 1; }));
++  EXPECT_TRUE(Eventually([&] {
++    return m_ui.Chat().find("Can't start: Guest's game patches differ") != std::string::npos;
++  })) << m_ui.Chat();
++  EXPECT_EQ(0, m_ui.started);
++}
++
++TEST_F(NetPlayRoom, DualCoreExperiment)
++{
++  Config::SetCurrent(Config::NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE, true);
++  Config::SetCurrent(Config::GFX_HACK_EFB_ACCESS_ENABLE, false);
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello(OtherArch())));
++  const auto settings = StartWith(guest, 0);
++  ASSERT_TRUE(settings) << m_ui.Chat();
++  EXPECT_TRUE(settings->xd_deterministic_clock);
++  EXPECT_TRUE(settings->cpu_thread);
++}
++
++TEST_F(NetPlayRoom, DualCoreExperimentNeedsNoEfbReads)
++{
++  Config::SetCurrent(Config::NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE, true);
++  Config::SetCurrent(Config::GFX_HACK_EFB_ACCESS_ENABLE, true);
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello(OtherArch())));
++  const auto settings = StartWith(guest, 0);
++  ASSERT_TRUE(settings) << m_ui.Chat();
++  EXPECT_FALSE(settings->cpu_thread);
++}
+diff --git a/Source/UnitTests/UnitTests.vcxproj b/Source/UnitTests/UnitTests.vcxproj
+index 0cda54ff88..77d41ce423 100644
+--- a/Source/UnitTests/UnitTests.vcxproj
++++ b/Source/UnitTests/UnitTests.vcxproj
+@@ -73,6 +73,7 @@
+     <ClCompile Include="Core\IOS\FS\FileSystemTest.cpp" />
+     <ClCompile Include="Core\IOS\USB\SkylandersTest.cpp" />
+     <ClCompile Include="Core\MMIOTest.cpp" />
++    <ClCompile Include="Core\NetPlayCompatTest.cpp" />
+     <ClCompile Include="Core\PageFaultTest.cpp" />
+     <ClCompile Include="Core\PatchAllowlistTest.cpp" />
+     <ClCompile Include="Core\PowerPC\DivUtilsTest.cpp" />
+-- 
+2.39.5 (Apple Git-154)
+

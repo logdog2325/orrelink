@@ -1,0 +1,503 @@
+From 7d8aa1314b7c1a31efecafd604a2644a452f822f Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:40:17 -0800
+Subject: [PATCH 192/192] Fuse multiply-adds whenever a PowerPC console is in
+ the room
+
+Everyone in the room counts, watchers included. Also fixes the x86
+recompiler's software path for fused instructions: the two halves of a
+paired result got each other's rounding correction, and a double result
+overwrote the upper half of its register.
+---
+ Source/Core/Core/NetPlayServer.cpp            |  27 +-
+ Source/Core/Core/NetPlayServer.h              |   2 +-
+ .../Core/PowerPC/Jit64/Jit_FloatingPoint.cpp  |  27 +-
+ Source/UnitTests/Core/CMakeLists.txt          |   1 +
+ Source/UnitTests/Core/NetPlayCompatTest.cpp   |  23 ++
+ .../PowerPC/Jit64Common/FmaddReference.cpp    | 299 ++++++++++++++++++
+ 6 files changed, 363 insertions(+), 16 deletions(-)
+ create mode 100644 Source/UnitTests/Core/PowerPC/Jit64Common/FmaddReference.cpp
+
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index a42e39b0e5..2904377b46 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -2436,7 +2436,13 @@ bool NetPlayServer::SetupNetSettings()
+   settings.strict_settings_sync = Config::Get(Config::NETPLAY_STRICT_SETTINGS_SYNC);
+   settings.sync_codes = Config::Get(Config::NETPLAY_SYNC_CODES);
+   settings.golf_mode = Config::Get(Config::NETPLAY_NETWORK_MODE) == "golf";
+-  settings.use_fma = DoAllPlayersHaveHardwareFMA();
++  std::string slow_players;
++  settings.use_fma = ChooseFMA(&slow_players);
++  if (!slow_players.empty())
++  {
++    SendChatMessage(
++        fmt::format("No FMA support on {}: this battle may run slowly there.", slow_players));
++  }
+   settings.hide_remote_gbas = Config::Get(Config::NETPLAY_HIDE_REMOTE_GBAS);
+ 
+   // Unload GameINI to restore things to normal
+@@ -2453,9 +2459,24 @@ bool NetPlayServer::DoAllPlayersHaveIPLDump() const
+   return std::ranges::all_of(m_players, [](const auto& p) { return p.second.has_ipl_dump; });
+ }
+ 
+-bool NetPlayServer::DoAllPlayersHaveHardwareFMA() const
++// Everyone in the room runs the game, watchers included, so everyone counts. A PowerPC console
++// always fuses, and the x86 recompiler calls std::fma when the processor cannot, which gives the
++// same results slowly. So a console in the room turns fusing on for all; slow_players then names
++// those who pay for it.
++bool NetPlayServer::ChooseFMA(std::string* slow_players)
+ {
+-  return std::ranges::all_of(m_players, [](const auto& p) { return p.second.has_hardware_fma; });
++  std::lock_guard lkp(m_crit.players);
++  bool any_ppc = false;
++  std::vector<std::string> without;
++  for (const auto& p : std::views::values(m_players))
++  {
++    any_ppc |= p.arch == "ppc";
++    if (!p.has_hardware_fma)
++      without.push_back(p.name);
++  }
++  if (any_ppc)
++    *slow_players = fmt::format("{}", fmt::join(without, ", "));
++  return any_ppc || without.empty();
+ }
+ 
+ // The room's distinct CPU-architecture classes in join order. The host is pid 1
+diff --git a/Source/Core/Core/NetPlayServer.h b/Source/Core/Core/NetPlayServer.h
+index 55830126b3..6536539d0b 100644
+--- a/Source/Core/Core/NetPlayServer.h
++++ b/Source/Core/Core/NetPlayServer.h
+@@ -110,7 +110,7 @@ public:
+   void SendChatMessage(const std::string& msg);
+ 
+   bool DoAllPlayersHaveIPLDump() const;
+-  bool DoAllPlayersHaveHardwareFMA() const;
++  bool ChooseFMA(std::string* slow_players);
+   // OrreLink cross-architecture policy (see SetupNetSettings). Non-const: they
+   // take m_crit.players, which the const helper above does not.
+   bool RoomMixesCpuArchitectures();
+diff --git a/Source/Core/Core/PowerPC/Jit64/Jit_FloatingPoint.cpp b/Source/Core/Core/PowerPC/Jit64/Jit_FloatingPoint.cpp
+index 86f9e49178..1fc2cdf51a 100644
+--- a/Source/Core/Core/PowerPC/Jit64/Jit_FloatingPoint.cpp
++++ b/Source/Core/Core/PowerPC/Jit64/Jit_FloatingPoint.cpp
+@@ -651,8 +651,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
+ 
+   if (m_accurate_nans && result_xmm == XMM0)
+   {
+-    // HandleNaNs needs to clobber XMM0
+-    result_xmm = error_free_transformation ? XMM1 : Rd;
++    // HandleNaNs needs to clobber XMM0. It also writes both lanes of the result, and the upper lane
++    // of Rd has to survive a double precision instruction.
++    result_xmm = error_free_transformation || !single ? XMM1 : Rd;
+     MOVAPD(result_xmm, R(XMM0));
+     DEBUG_ASSERT(!preserve_d);
+   }
+@@ -668,6 +669,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
+   // Read the comment in the interpreter function NI_madd_msub to find out what's going on here.
+   if (error_free_transformation)
+   {
++    // When packed, this register is free from here on: it is either Rd, which then is not an input
++    // that is still needed, or a scratch register of its own.
++    const X64Reg packed_scratch_xmm = result_xmm;
+     if (result_xmm != XMM1)
+     {
+       MOVAPD(XMM1, R(result_xmm));
+@@ -684,8 +688,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
+     else if (want_rc_duplicated)
+     {
+       Rc_rounded_duplicated = Rc_duplicated;
+-      scratch_registers_to_save[want_rc_duplicated] = true;
+     }
++    if (want_rc_duplicated)
++      scratch_registers_to_save[Rc_duplicated + 16] = true;
+ 
+     // We've calculated s := a + b, with a = Ra * Rc_rounded_duplicated, b = subtract ? -Rb : Rb
+ 
+@@ -713,17 +718,14 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
+ 
+         ABI_CallFunction(static_cast<double (*)(double, double, double)>(&std::fma));
+ 
+-        // We will read from the upper lane of Rc_rounded_duplicated later,
+-        // so we need to make sure that that lane isn't overwritten.
+-        if (Rc_rounded_duplicated == XMM3)
+-          MOVSD(XMM3, R(XMM0));
+-        else
+-          MOVAPD(XMM3, R(XMM0));
+-
++        // Every register that is free during the calls gets restored below, so the first result
++        // travels in a general purpose register.
++        MOVQ_xmm(R(RSCRATCH), XMM0);
+         ABI_PopRegistersAndAdjustStack(registers_in_use_1, 0);
++        MOVQ_xmm(packed_scratch_xmm, R(RSCRATCH));
+ 
+         scratch_registers_to_save[XMM0 + 16] = false;
+-        scratch_registers_to_save[XMM3 + 16] = true;
++        scratch_registers_to_save[packed_scratch_xmm + 16] = true;
+         const BitSet32 registers_in_use_2 = registers_to_save(scratch_registers_to_save);
+         ABI_PushRegistersAndAdjustStack(registers_in_use_2, 0);
+ 
+@@ -736,7 +738,8 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
+ 
+         ABI_PopRegistersAndAdjustStack(registers_in_use_2, 0);
+ 
+-        UNPCKLPD(XMM0, R(XMM3));
++        MOVLHPS(packed_scratch_xmm, XMM0);
++        MOVAPD(XMM0, R(packed_scratch_xmm));
+       }
+       else if (use_fma)
+       {
+diff --git a/Source/UnitTests/Core/CMakeLists.txt b/Source/UnitTests/Core/CMakeLists.txt
+index 201ac07b66..f2d3f4e44f 100644
+--- a/Source/UnitTests/Core/CMakeLists.txt
++++ b/Source/UnitTests/Core/CMakeLists.txt
+@@ -26,6 +26,7 @@ if(_M_X86_64)
+     PowerPC/DivUtilsTest.cpp
+     PowerPC/PageTableHostMappingTest.cpp
+     PowerPC/Jit64Common/ConvertDoubleToSingle.cpp
++    PowerPC/Jit64Common/FmaddReference.cpp
+     PowerPC/Jit64Common/Fres.cpp
+     PowerPC/Jit64Common/Frsqrte.cpp
+   )
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index 942daa3296..b4e4bf88b5 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -814,6 +814,29 @@ TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
+   EXPECT_EQ(0, m_ui.aborted);
+ }
+ 
++// RawGuest never reports FMA support.
++TEST_F(NetPlayRoom, NoFmaWithoutAConsole)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("x86_64")));
++  const auto settings = StartWith(guest, 0);
++  ASSERT_TRUE(settings) << m_ui.Chat();
++  // A PowerPC host is itself the console.
++  EXPECT_EQ(std::string(NetPlay::LocalCpuArch()) == "ppc", settings->use_fma);
++}
++
++TEST_F(NetPlayRoom, FmaWithAConsole)
++{
++  RawGuest guest(m_server->GetPort());
++  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("ppc")));
++  const auto settings = StartWith(guest, 0);
++  ASSERT_TRUE(settings) << m_ui.Chat();
++  EXPECT_TRUE(settings->use_fma);
++  EXPECT_TRUE(Eventually([&] {
++    return m_ui.Chat().find("this battle may run slowly there") != std::string::npos;
++  })) << m_ui.Chat();
++}
++
+ TEST_F(NetPlayRoom, DifferentPatchesStopTheStart)
+ {
+   RawGuest guest(m_server->GetPort());
+diff --git a/Source/UnitTests/Core/PowerPC/Jit64Common/FmaddReference.cpp b/Source/UnitTests/Core/PowerPC/Jit64Common/FmaddReference.cpp
+new file mode 100644
+index 0000000000..1824b5c761
+--- /dev/null
++++ b/Source/UnitTests/Core/PowerPC/Jit64Common/FmaddReference.cpp
+@@ -0,0 +1,299 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// Writes what the x86-64 recompiler computes for every fused multiply-add instruction when it has
++// no hardware FMA to use, so that another machine can be compared with it bit for bit. Runs only
++// with ORRELINK_FMADD_REFERENCE=<output file>.
++
++#include <array>
++#include <bit>
++#include <cstdio>
++#include <cstdlib>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "Common/CPUDetect.h"
++#include "Common/CommonTypes.h"
++#include "Common/Config/Config.h"
++#include "Core/Config/MainSettings.h"
++#include "Core/Config/SessionSettings.h"
++#include "Core/ConfigManager.h"
++#include "Core/Core.h"
++#include "Core/CoreTiming.h"
++#include "Core/HW/Memmap.h"
++#include "Core/PowerPC/JitInterface.h"
++#include "Core/PowerPC/PowerPC.h"
++#include "Core/System.h"
++
++#include <gtest/gtest.h>
++
++namespace
++{
++constexpr u32 CODE = 0x00003000;
++constexpr u64 MARKER = 0x4010000000000000;  // 4.0 in the target, to show a half left alone
++
++struct Op
++{
++  const char* name;
++  u32 opcd;
++  u32 xo;
++  bool paired;
++  bool single;
++};
++constexpr std::array OPS{
++    Op{"fmadd", 63, 29, false, false},  Op{"fmsub", 63, 28, false, false},
++    Op{"fnmadd", 63, 31, false, false}, Op{"fnmsub", 63, 30, false, false},
++    Op{"fmadds", 59, 29, false, true},  Op{"fmsubs", 59, 28, false, true},
++    Op{"fnmadds", 59, 31, false, true}, Op{"fnmsubs", 59, 30, false, true},
++    Op{"ps_madd", 4, 29, true, true},   Op{"ps_msub", 4, 28, true, true},
++    Op{"ps_nmadd", 4, 31, true, true},  Op{"ps_nmsub", 4, 30, true, true},
++    Op{"ps_madds0", 4, 14, true, true}, Op{"ps_madds1", 4, 15, true, true},
++};
++
++// fD = 4, fA = 1, fB = 2, fC = 3.
++constexpr u32 Encode(const Op& op)
++{
++  return op.opcd << 26 | 4 << 21 | 1 << 16 | 2 << 11 | 3 << 6 | op.xo << 1;
++}
++
++struct Input
++{
++  u64 a, b, c;
++};
++
++u64 D(double value)
++{
++  return std::bit_cast<u64>(value);
++}
++double F(u32 bits)
++{
++  return std::bit_cast<float>(bits);
++}
++
++class Random
++{
++public:
++  u64 Next()
++  {
++    m_state ^= m_state << 13;
++    m_state ^= m_state >> 7;
++    m_state ^= m_state << 17;
++    return m_state;
++  }
++
++private:
++  u64 m_state = 0x9E3779B97F4A7C15;
++};
++
++// singles: every value is a single precision number, as the paired instructions expect.
++std::vector<Input> MakeInputs(bool singles)
++{
++  std::vector<Input> out;
++  const double inf = std::bit_cast<double>(u64{0x7FF0000000000000});
++  const double tiny = F(0x00000001);
++  const double min_normal = F(0x00800000);
++  const double max_denormal = F(0x007FFFFF);
++  const double largest = F(0x7F7FFFFF);
++  const double one_up = F(0x3F800001);
++
++  // Signed zeros, infinities, NaNs (quiet and signalling, either sign) in every position.
++  const std::array<u64, 11> special{D(0.0),
++                                    D(-0.0),
++                                    D(1.0),
++                                    D(-1.5),
++                                    D(inf),
++                                    D(-inf),
++                                    0x7FF8000000000000,
++                                    0xFFF8000020000000,
++                                    0x7FF0000020000000,
++                                    0xFFF4000040000000,
++                                    D(tiny)};
++  for (const u64 a : special)
++  {
++    for (const u64 b : special)
++    {
++      for (const u64 c : special)
++        out.push_back({a, b, c});
++    }
++  }
++
++  // Results around and below the single denormal range, exact ties included.
++  for (const double b : {0.0, -0.0, tiny, -tiny, max_denormal, min_normal, -min_normal})
++  {
++    for (const double a : {tiny, 3 * tiny, max_denormal, min_normal, double(F(0x00800001)),
++                           double(F(0x01000003)), double(F(0x1F800001))})
++    {
++      for (const double c : {0.5, 1.5, 0.75, 1.0, double(one_up), double(F(0x1F800003)),
++                             double(F(0x3F7FFFFF)), -0.5})
++      {
++        out.push_back({D(a), D(b), D(c)});
++      }
++    }
++  }
++  // Around overflow.
++  for (const double b : {0.0, largest, -largest, double(F(0x73000000)), double(F(0x72FFFFFF))})
++  {
++    for (const double c : {1.0, double(one_up), 2.0, double(F(0x3F7FFFFF))})
++      out.push_back({D(largest), D(b), D(c)});
++  }
++
++  // Rounding to double first and to single afterwards gives another result for these: the exact
++  // sum lies just beside the middle of two singles, closer than a double can tell.
++  for (int e = 30; e <= 90; e += 3)
++  {
++    const double small = std::bit_cast<double>(u64(1023 - e) << 52);
++    for (const double sign : {1.0, -1.0})
++    {
++      for (const u32 mantissa : {0x3F800001u, 0x3F800000u, 0x3FFFFFFFu, 0x40490FDBu})
++      {
++        // a * c = m * 2^-24 (half of b's last place when b = 2m), moved by a tiny factor.
++        const double b = F(mantissa);
++        const double half = std::bit_cast<double>(u64(1023 - 24) << 52);
++        if (singles)
++        {
++          // (1 + 2^-12)(1 - 2^-12) style products: 48 exact bits from two singles.
++          out.push_back({D(half * F(0x3F800001)), D(b), D(sign * F(0x3F7FFFFF))});
++          out.push_back({D(half * F(0x3F800000 + e)), D(b), D(sign * F(0x3F800000 - e))});
++          out.push_back({D(small), D(b), D(sign * one_up)});
++        }
++        else
++        {
++          out.push_back({D(half * (1.0 + small)), D(b), D(sign)});
++          out.push_back({D(half), D(b), D(sign * (1.0 + small))});
++          out.push_back({D(1.0 + small), D(-sign), D(1.0 - small)});
++        }
++      }
++    }
++  }
++
++  Random random;
++  if (!singles)
++  {
++    // frC with more than 25 significant bits, its 26th bit set and clear, and carries.
++    for (const u64 low : std::initializer_list<u64>{
++             0x0000000008000000, 0x0000000007FFFFFF, 0x0000000008000001, 0x0000000018000000,
++             0x000000000FFFFFFF, 0x000FFFFFF8000000, 0x000FFFFFFFFFFFFF})
++    {
++      for (const u64 high : {u64{0x3FF0000000000000}, u64{0x4000000000000000},
++                             u64{0x3690000000000000}, u64{0xBFF5555540000000}})
++      {
++        for (const u64 b : {D(0.0), D(-1.0), D(1.0), D(F(0x33800000))})
++        {
++          out.push_back({D(1.0), b, high | low});
++          out.push_back({D(one_up), b, high | low});
++        }
++      }
++    }
++  }
++  for (int i = 0; i < 1500; ++i)
++  {
++    // Exponents close to each other, so that the sum cancels or nearly does.
++    const auto make = [&](int spread) {
++      const u64 bits = random.Next();
++      const u64 exponent = 1023 - spread + random.Next() % (2 * spread + 1);
++      u64 value = (bits & 0x800FFFFFFFFFFFFF) | exponent << 52;
++      if (singles || i % 2)
++        value &= 0xFFFFFFFFE0000000;
++      return value;
++    };
++    Input in{make(8), make(12), make(8)};
++    if (i % 3 == 0)
++    {
++      const double product = std::bit_cast<double>(in.a) * std::bit_cast<double>(in.c);
++      in.b = D(-static_cast<double>(static_cast<float>(product)));
++    }
++    out.push_back(in);
++  }
++  return out;
++}
++}  // namespace
++
++TEST(Jit64, FmaddReference)
++{
++  const char* const path = std::getenv("ORRELINK_FMADD_REFERENCE");
++  if (!path)
++    GTEST_SKIP() << "ORRELINK_FMADD_REFERENCE is not set";
++  std::FILE* const file = std::fopen(path, "w");
++  ASSERT_TRUE(file);
++
++  // ORRELINK_FMADD_CPU: "fma" keeps hardware FMA, "sse2" pretends to be a much older processor.
++  const char* const cpu = std::getenv("ORRELINK_FMADD_CPU");
++  const std::string_view cpu_kind = cpu ? cpu : "";
++  if (cpu_kind == "fma")
++  {
++    ASSERT_TRUE(cpu_info.bFMA) << "no hardware FMA here";
++  }
++  else
++  {
++    cpu_info.bFMA = false;
++    cpu_info.bFMA4 = false;
++  }
++  if (cpu_kind == "sse2")
++    cpu_info.bAVX = cpu_info.bSSE4_1 = cpu_info.bSSE4_2 = cpu_info.bSSSE3 = false;
++  Config::Init();
++  SConfig::Init();
++  Config::SetCurrent(Config::SESSION_USE_FMA, true);
++  Config::SetCurrent(Config::MAIN_ACCURATE_FMADDS, true);
++  Config::SetCurrent(Config::MAIN_ACCURATE_NANS, true);
++  Config::SetCurrent(Config::MAIN_CPU_THREAD, false);
++
++  auto& system = Core::System::GetInstance();
++  Core::DeclareAsCPUThread();
++  auto& memory = system.GetMemory();
++  memory.Init();
++  auto& power_pc = system.GetPowerPC();
++  system.GetCoreTiming().Init();
++  power_pc.Init(PowerPC::CPUCore::JIT64);
++  auto& ppc = system.GetPPCState();
++  ppc.msr.Hex = 0;
++  ppc.msr.FP = 1;
++  power_pc.MSRUpdated();
++  HID2(ppc).PSE = 1;
++
++  std::fprintf(file,
++               "# name instruction fA.ps0 fA.ps1 fB.ps0 fB.ps1 fC.ps0 fC.ps1 fD.ps0 fD.ps1\n"
++               "# fD held %016llx in both halves before. FPSCR = 0 (nearest, NI = 0).\n",
++               static_cast<unsigned long long>(MARKER));
++  u32 address = CODE;
++  size_t lines = 0;
++  for (const Op& op : OPS)
++  {
++    memory.Write_U32(Encode(op), address);
++    memory.Write_U32(0x48000000, address + 4);  // b .
++    const std::vector<Input> inputs = MakeInputs(op.paired);
++    for (size_t i = 0; i < inputs.size(); ++i)
++    {
++      const Input& x = inputs[i];
++      const Input& y = op.paired ? inputs[(i * 7 + 3) % inputs.size()] : x;
++      ppc.fpscr.Hex = 0;
++      ppc.ps[1].SetBoth(x.a, y.a);
++      ppc.ps[2].SetBoth(x.b, y.b);
++      ppc.ps[3].SetBoth(x.c, y.c);
++      ppc.ps[4].SetBoth(MARKER, MARKER);
++      ppc.pc = ppc.npc = address;
++      // The processor is not in its running state, so this leaves after the first block.
++      power_pc.SingleStep();
++      ASSERT_EQ(address + 4, ppc.pc) << op.name;
++      std::fprintf(file, "%s %08x", op.name, Encode(op));
++      for (const int reg : {1, 2, 3, 4})
++      {
++        std::fprintf(file, " %016llx %016llx",
++                     static_cast<unsigned long long>(ppc.ps[reg].PS0AsU64()),
++                     static_cast<unsigned long long>(ppc.ps[reg].PS1AsU64()));
++      }
++      std::fputc('\n', file);
++      ++lines;
++    }
++    address += 0x100;
++  }
++  std::fclose(file);
++  std::printf("%zu results\n", lines);
++
++  power_pc.Shutdown();
++  system.GetCoreTiming().Shutdown();
++  memory.Shutdown();
++  Core::UndeclareAsCPUThread();
++  SConfig::Shutdown();
++  Config::Shutdown();
++}
+-- 
+2.39.5 (Apple Git-154)
+
