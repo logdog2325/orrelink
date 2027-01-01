@@ -1,6 +1,6 @@
-From 67c0625897fd50a5d0ac715c5f547bae0b787405 Mon Sep 17 00:00:00 2001
+From 4ad9147744527055fd6d53d6a2b8fb4470beb7e5 Mon Sep 17 00:00:00 2001
 From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
-Date: Fri, 1 Jan 2027 10:21:40 -0800
+Date: Fri, 1 Jan 2027 10:39:42 -0800
 Subject: [PATCH] OU and Realgam opponents
 
 - CHOBOT has an engine of its own for OU, one against one with all six.
@@ -5518,7 +5518,7 @@ index 0000000000..ed5f7c5d85
 +    {386, 46, {{{94, 0}, {58, 0}, {85, 0}, {182, 0}}}},
 +};
 diff --git a/Source/Core/Core/XDPractice/PracticeSession.cpp b/Source/Core/Core/XDPractice/PracticeSession.cpp
-index c13fb42a34..b8ec117abe 100644
+index c13fb42a34..6e2c1f0624 100644
 --- a/Source/Core/Core/XDPractice/PracticeSession.cpp
 +++ b/Source/Core/Core/XDPractice/PracticeSession.cpp
 @@ -20,13 +20,60 @@ constexpr std::uint32_t FLOOR_TURN = 0x804A1740;
@@ -5612,7 +5612,7 @@ index c13fb42a34..b8ec117abe 100644
  constexpr std::uint64_t TAP_STEP = 600, TAP_HELD = 150;
 -constexpr int NATURAL_CURE = 30, LEVITATE = 26;
 +constexpr int DRIZZLE = 2, VOLT_ABSORB = 10, WATER_ABSORB = 11, FLASH_FIRE = 18, INTIMIDATE = 22,
-+              SHADOW_TAG = 23, LEVITATE = 26, SYNCHRONIZE = 28, NATURAL_CURE = 30, MAGNET_PULL = 42,
++              SHADOW_TAG = 23, LEVITATE = 26, SYNCHRO = 28, NATURAL_CURE = 30, MAGNET_PULL = 42,
 +              SAND_STREAM = 45, PRESSURE = 46, ROCK_HEAD = 69, DROUGHT = 70, ARENA_TRAP = 71;
 +constexpr int FOCUS_BAND = 196, LEFTOVERS = 200, SHELL_BELL = 219;
  
@@ -5936,9 +5936,9 @@ index c13fb42a34..b8ec117abe 100644
 +  // Its own move has just done the same to the one opposite.
 +  if (known.status == Healthy && (status == Poison || status == Burn || status == Paralysis) &&
 +      attacker == at && target == POSITIONS[opposite] && m_last.actor == position &&
-+      other.pokemon != 0 && other_ability == SYNCHRONIZE)
++      other.pokemon != 0 && other_ability == SYNCHRO)
 +  {
-+    KnownOf(opposite / 2, other.species).ability = SYNCHRONIZE;
++    KnownOf(opposite / 2, other.species).ability = SYNCHRO;
 +  }
 +  if (status != Sleep)
 +    known.resting = false;
@@ -6427,7 +6427,7 @@ index 1170e2fea9..278b47dfb7 100644
    // The plan for both of the bot's positions, and the turn it was made for.
 diff --git a/Source/Core/Core/XDPractice/PracticeSingles.cpp b/Source/Core/Core/XDPractice/PracticeSingles.cpp
 new file mode 100644
-index 0000000000..9a3cfcced4
+index 0000000000..5335456876
 --- /dev/null
 +++ b/Source/Core/Core/XDPractice/PracticeSingles.cpp
 @@ -0,0 +1,3730 @@
@@ -9984,7 +9984,7 @@ index 0000000000..9a3cfcced4
 +    {
 +      const Out& o = half.out;
 +      add(half.active);
-+      add(half.need | half.passing << 1 | (o.substitute > 0) << 2 | (o.confused > 0) << 3 |
++      add(int(half.need) | half.passing << 1 | (o.substitute > 0) << 2 | (o.confused > 0) << 3 |
 +          o.recharging << 4 | (o.seeded > 0) << 5 | (o.taunted > 0) << 6);
 +      add(o.boosts[0] + 16 * o.boosts[1]);
 +      add(o.boosts[2] + 16 * o.boosts[3]);
