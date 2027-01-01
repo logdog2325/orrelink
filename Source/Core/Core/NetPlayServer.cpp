@@ -3705,8 +3705,9 @@ XdStartClaim NetPlayServer::ClaimXdStart()
   // The announce goes out async, so it reaches everyone before StartGame and before any core runs.
   if (claim.opponent != 0 && stale && !ResetXdSlotLocked(/*announce=*/true))
     claim.slot_busy = true;
-  // Not stale (or just reset): a nonzero owner is the seated opponent.
-  claim.slot_is_guest = m_xd_slot_owner != 0;
+  // Not stale (or just reset): a nonzero owner is the seated opponent. Until a team of theirs is
+  // accepted the slot still holds the host's spare one.
+  claim.slot_is_guest = m_xd_slot_owner != 0 && m_xd_slot_team_in;
   claim.slot_owner_name = m_xd_slot_owner_name;
   // Leaves are not frozen: the start checks this pid is still here before it begins.
   m_xd_start_opponent = claim.opponent;
@@ -3761,7 +3762,10 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
   {
     std::lock_guard lkp(m_crit.players);
     const PlayerId opponent = GetXdOpponentLocked();
-    if (m_xd_slot_owner == 0)
+    // A player whose team was refused owns the slot, but it still holds the host's spare team. The
+    // orphan mark is not such a player: that slot holds a team from before.
+    if (m_xd_slot_owner == 0 ||
+        (!m_xd_slot_team_in && m_xd_slot_owner != XD_SLOT_OWNER_ORPHANED))
     {
       change.slot.state = XdSlotState::Spare;
     }

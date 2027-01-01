@@ -889,6 +889,51 @@ TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
   EXPECT_EQ(in, submit(false));
 }
 
+// A refused team never reaches the slot, so what is judged there is the host's spare team and its
+// reason must not go to the guest.
+TEST_F(NetPlayRoom, RefusedTeamLeavesTheHostsSpare)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
+  ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+
+  const auto submit = [&](bool applied) {
+    m_ui.SetTeamResult({.applied = applied, .line = applied ? "fine" : "team not applied - no"});
+    sf::Packet team;
+    team << NetPlay::MessageID::TeamData << std::string("made up");
+    guest.Send(team);
+    return guest.WaitFor([&](sf::Packet& packet) {
+      NetPlay::MessageID id;
+      packet >> id;
+      if (id != NetPlay::MessageID::ChatMessage)
+        return false;
+      NetPlay::PlayerId from;
+      std::string text;
+      packet >> from >> text;
+      return text.find("submitted a team") != std::string::npos;
+    });
+  };
+  const auto slot = [&] { return m_server->SetXdFormat(1, nullptr, "").slot.state; };
+  const auto starts_as_guest = [&] {
+    NetPlay::NetPlayServer::XdStartFreeze freeze(*m_server);
+    return freeze.Claim().slot_is_guest;
+  };
+
+  ASSERT_TRUE(submit(false));
+  EXPECT_EQ(NetPlay::XdSlotState::Spare, slot());
+  EXPECT_FALSE(starts_as_guest());
+  ASSERT_TRUE(submit(true));
+  EXPECT_EQ(NetPlay::XdSlotState::Guest, slot());
+  EXPECT_TRUE(starts_as_guest());
+  // The accepted one is still in the slot.
+  ASSERT_TRUE(submit(false));
+  EXPECT_EQ(NetPlay::XdSlotState::Guest, slot());
+  EXPECT_TRUE(starts_as_guest());
+  // Once the host has watched, that team is nobody's, and not the host's spare either.
+  m_client->SendXdWatch(true);
+  EXPECT_TRUE(Eventually([&] { return slot() == NetPlay::XdSlotState::Orphan; }));
+}
+
 TEST_F(NetPlayRoom, RefusalReasonIsNotForEverybody)
 {
   RawGuest guest(m_server->GetPort());
