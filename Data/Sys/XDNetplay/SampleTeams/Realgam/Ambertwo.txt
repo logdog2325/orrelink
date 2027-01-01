@@ -1,0 +1,59 @@
+Electrode @ Silk Scarf
+Ability: Soundproof
+Shiny: Yes
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Explosion
+- Protect
+- Light Screen
+- Swagger
+
+Gengar @ White Herb
+Ability: Levitate
+Shiny: Yes
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Explosion
+- Perish Song
+- Curse
+- Shadow Ball
+
+Mewtwo @ Choice Band
+Ability: Pressure
+Shiny: Yes
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Self-Destruct
+- Earthquake
+- Shadow Ball
+- Swagger
+
+Dusclops @ Bright Powder
+Ability: Pressure
+EVs: 252 HP / 40 Def / 216 SpD
+Calm Nature
+IVs: 0 Atk
+- Imprison
+- Protect
+- Endure
+- Substitute
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 228 Atk / 252 Def / 28 Spe
+Adamant Nature
+- Self-Destruct
+- Protect
+- Return
+- Shadow Ball
+
+Rayquaza @ Lum Berry
+Ability: Air Lock
+Shiny: Yes
+EVs: 40 HP / 184 Atk / 176 SpD / 108 Spe
+Adamant Nature
+IVs: 30 SpA / 30 SpD / 30 Spe
+- Hidden Power [Flying]
+- Earthquake
+- Protect
+- Dragon Dance

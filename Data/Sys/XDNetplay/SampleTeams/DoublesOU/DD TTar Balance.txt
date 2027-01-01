@@ -1,0 +1,56 @@
+Flygon @ Leftovers
+Ability: Levitate
+EVs: 148 HP / 252 Atk / 108 Spe
+Adamant Nature
+- Protect
+- Rock Tomb
+- Earthquake
+- Hidden Power [Bug]
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 232 HP / 68 Def / 92 SpA / 116 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Detect
+- Thunderbolt
+- Hidden Power [Grass]
+- Roar
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Earthquake
+- Hidden Power [Rock]
+- Double-Edge
+- Aerial Ace
+
+Gengar @ Lum Berry
+Ability: Levitate
+EVs: 8 HP / 100 Def / 224 SpA / 176 Spe
+Timid Nature
+IVs: 0 Atk
+- Curse
+- Fire Punch
+- Ice Punch
+- Giga Drain
+
+Tyranitar @ Lum Berry
+Ability: Sand Stream
+EVs: 248 HP / 8 Def / 252 Spe
+Jolly Nature
+- Earthquake
+- Hidden Power [Rock]
+- Dragon Dance
+- Protect
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 252 HP / 48 Def / 96 SpA / 112 Spe
+Bold Nature
+IVs: 0 Atk
+- Psychic
+- Giga Drain
+- Recover
+- Calm Mind

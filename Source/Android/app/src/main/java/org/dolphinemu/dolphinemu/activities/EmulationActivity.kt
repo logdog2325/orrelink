@@ -252,9 +252,18 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
             restoreState(savedInstanceState)
         }
 
+        // The bots and the disposable saves went with the old process. Booted again, this would be
+        // a solo game on the player's own saves.
+        val lostBotBattle = savedInstanceState?.getBoolean(EXTRA_BOT_BATTLE) == true &&
+            NativeLibrary.IsUninitialized()
+
         settings = Settings()
         settings.loadSettings()
         externalDisplayManager = ExternalDisplayManager(this)
+        if (lostBotBattle) {
+            finish()
+            return
+        }
 
         // Set these options now so that the SurfaceView the game renders into is the right size.
         enableFullscreenImmersive()
@@ -299,11 +308,14 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (!isChangingConfigurations) {
+        // A practice or watched battle is not picked up again, see onCreate.
+        val botBattle = BattleStyleBridge.isBotBattle()
+        if (!isChangingConfigurations && !botBattle) {
             emulationFragment!!.saveTemporaryState()
         }
 
         outState.apply {
+            putBoolean(EXTRA_BOT_BATTLE, botBattle)
             putStringArray(EXTRA_SELECTED_GAMES, paths)
             putBoolean(EXTRA_USER_PAUSED_EMULATION, hasUserPausedEmulation)
             putBoolean(EXTRA_MENU_TOAST_SHOWN, menuToastShown)
@@ -668,6 +680,8 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
             MENU_ACTION_SKYLANDERS -> showSkylanderPortalSettings()
             MENU_ACTION_INFINITY_BASE -> showInfinityBaseSettings()
             MENU_ACTION_EXIT -> emulationFragment!!.stopEmulation()
+            MENU_ACTION_END_WATCHED_BATTLE ->
+                if (BattleStyleBridge.isWatching()) emulationFragment!!.stopEmulation()
         }
     }
 
@@ -1231,6 +1245,7 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         const val EXTRA_RIIVOLUTION = "Riivolution"
         const val EXTRA_SYSTEM_MENU = "SystemMenu"
         const val EXTRA_USER_PAUSED_EMULATION = "sUserPausedEmulation"
+        const val EXTRA_BOT_BATTLE = "BotBattle"
         const val EXTRA_MENU_TOAST_SHOWN = "MenuToastShown"
         const val EXTRA_SKYLANDER_SLOT = "SkylanderSlot"
         const val EXTRA_SKYLANDER_ID = "SkylanderId"
@@ -1279,6 +1294,7 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         const val MENU_ACTION_TOGGLE_GBA_SCREEN = 39
         const val MENU_ACTION_GBA_PACKS = 40
         const val MENU_ACTION_XD_MUSIC_LOCATION = 41
+        const val MENU_ACTION_END_WATCHED_BATTLE = 42
 
         init {
             buttonsActionsMap.apply {

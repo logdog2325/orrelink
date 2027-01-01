@@ -1,0 +1,54 @@
+Kyogre @ Leftovers
+Ability: Drizzle
+EVs: 192 HP / 100 SpA / 216 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Thunder
+- Protect
+- Ice Beam
+
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 252 Atk / 4 SpA / 252 Spe
+Hasty Nature
+- Ice Beam
+- Thunder
+- Protect
+- Self-Destruct
+
+Snorlax (F) @ Quick Claw
+Ability: Thick Fat
+EVs: 216 Atk / 252 Def / 40 Spe
+Adamant Nature
+- Body Slam
+- Shadow Ball
+- Protect
+- Self-Destruct
+
+Ludicolo (F) @ Cheri Berry
+Ability: Swift Swim
+EVs: 156 HP / 252 SpA / 100 Spe
+Modest Nature
+- Hydro Pump
+- Ice Beam
+- Leech Seed
+- Fake Out
+
+Metagross @ Chesto Berry
+Ability: Clear Body
+EVs: 252 HP / 76 Atk / 44 Def / 136 SpD
+Careful Nature
+- Meteor Mash
+- Shadow Ball
+- Protect
+- Explosion
+
+Gengar (F) @ Choice Band
+Ability: Levitate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Shadow Ball
+- Sludge Bomb
+- Explosion
+- Confuse Ray

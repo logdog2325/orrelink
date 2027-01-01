@@ -1,0 +1,63 @@
+Salamence (F) @ Dragon Fang
+Ability: Intimidate
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Dragon Claw
+- Hydro Pump
+- Protect
+- Rain Dance
+
+Arcanine (F) @ White Herb
+Ability: Intimidate
+Level: 50
+EVs: 100 HP / 236 SpA / 172 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Overheat
+- Hidden Power [Grass]
+- Protect
+- Safeguard
+
+Politoed (F) @ Sitrus Berry
+Ability: Damp
+Level: 50
+EVs: 252 HP / 8 Def / 228 SpA / 20 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Protect
+- Rain Dance
+
+Ludicolo (F) @ Lum Berry
+Ability: Swift Swim
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Modest Nature
+- Hydro Pump
+- Ice Beam
+- Giga Drain
+- Fake Out
+
+Jolteon (F) @ Petaya Berry
+Ability: Volt Absorb
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Protect
+- Substitute
+
+Snorlax (F) @ Leftovers
+Ability: Thick Fat
+Level: 50
+EVs: 164 HP / 124 Atk / 220 SpD
+Careful Nature
+- Return
+- Shadow Ball
+- Protect
+- Belly Drum

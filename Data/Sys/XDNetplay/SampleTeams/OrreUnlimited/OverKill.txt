@@ -1,0 +1,60 @@
+Groudon @ Lum Berry
+Ability: Drought
+Shiny: Yes
+EVs: 244 HP / 76 Atk / 12 Def / 44 SpD / 132 Spe
+Adamant Nature
+- Rock Slide
+- Swords Dance
+- Earthquake
+- Protect
+
+Kyogre @ Mystic Water
+Ability: Drizzle
+Shiny: Yes
+EVs: 244 HP / 108 Def / 92 SpA / 60 SpD / 4 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Thunder
+- Protect
+
+Ludicolo @ Wiki Berry
+Ability: Swift Swim
+Shiny: Yes
+EVs: 252 HP / 84 Def / 148 SpA / 4 SpD / 20 Spe
+Modest Nature
+- Giga Drain
+- Fake Out
+- Ice Beam
+- Protect
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+Shiny: Yes
+EVs: 68 HP / 188 Atk / 252 Def
+Adamant Nature
+- Curse
+- Return
+- Shadow Ball
+- Protect
+
+Lugia @ Bright Powder
+Ability: Pressure
+EVs: 188 HP / 212 Atk / 4 Def / 4 SpD / 100 Spe
+Jolly Nature
+- Aeroblast
+- Icy Wind
+- Reflect
+- Recover
+
+Latias @ Dragon Fang
+Ability: Levitate
+Shiny: Yes
+EVs: 244 HP / 132 Def / 92 SpA / 4 SpD / 36 Spe
+Bold Nature
+IVs: 0 Atk
+- Dragon Claw
+- Psychic
+- Recover
+- Icy Wind

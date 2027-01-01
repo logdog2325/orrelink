@@ -1,0 +1,55 @@
+Ludicolo (F) @ Leftovers
+Ability: Swift Swim
+EVs: 12 HP / 252 SpA / 244 Spe
+Modest Nature
+- Fake Out
+- Sunny Day
+- Giga Drain
+- Ice Beam
+
+Latias @ Bright Powder
+Ability: Levitate
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunder
+- Ice Beam
+- Thunder Wave
+- Protect
+
+Snorlax (F) @ Quick Claw
+Ability: Thick Fat
+EVs: 252 Atk / 252 Def / 4 Spe
+Adamant Nature
+- Body Slam
+- Shadow Ball
+- Self-Destruct
+- Protect
+
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 252 Atk / 4 SpA / 252 Spe
+Hasty Nature
+- Psychic
+- Self-Destruct
+- Light Screen
+- Protect
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpD
+- Earthquake
+- Hidden Power [Ghost]
+- Swords Dance
+- Endure
+
+Gengar (F) @ Silk Scarf
+Ability: Levitate
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Curse
+- Explosion
+- Shadow Ball
+- Protect

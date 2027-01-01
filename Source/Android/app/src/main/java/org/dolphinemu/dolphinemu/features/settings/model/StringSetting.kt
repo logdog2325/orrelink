@@ -113,6 +113,21 @@ enum class StringSetting(
         ""
     ),
 
+    // "Watch a battle": the teams of its two bots, as MAIN_XD_PRACTICE_TEAM. Same
+    // keys as the C++ MAIN_XD_WATCH_TEAM_1 / _2.
+    MAIN_XD_WATCH_TEAM_1(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchTeam1",
+        ""
+    ),
+    MAIN_XD_WATCH_TEAM_2(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchTeam2",
+        ""
+    ),
+
     // Guest Submit Team sheet persistence: last-submitted Showdown text and
     // in-game trainer name, so a joiner does not retype them every session.
     // Same keys as the C++ MAIN_XD_SUBMIT_TEAM_B64/_NAME (MainSettings.h has

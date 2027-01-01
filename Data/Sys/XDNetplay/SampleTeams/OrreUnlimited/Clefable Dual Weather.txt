@@ -1,0 +1,60 @@
+Clefable @ Bright Powder
+Ability: Cute Charm
+EVs: 4 HP / 252 Def / 252 SpD
+Calm Nature
+IVs: 0 Atk
+- Icy Wind
+- Follow Me
+- Seismic Toss
+- Protect
+
+Kyogre @ Salac Berry
+Ability: Drizzle
+Shiny: Yes
+EVs: 32 HP / 252 Def / 32 SpA / 192 Spe
+Bold Nature
+IVs: 0 Atk
+- Protect
+- Thunder
+- Ice Beam
+- Hydro Pump
+
+Mewtwo @ Lum Berry
+Ability: Pressure
+Shiny: Yes
+EVs: 6 HP / 92 Atk / 158 SpA / 252 Spe
+Hasty Nature
+- Ice Beam
+- Thunder
+- Self-Destruct
+- Protect
+
+Lugia @ Choice Band
+Ability: Pressure
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Aeroblast
+- Ancient Power
+- Shadow Ball
+- Icy Wind
+
+Zapdos @ Petaya Berry
+Ability: Pressure
+Shiny: Yes
+EVs: 32 HP / 252 SpA / 212 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunder
+- Hidden Power [Ice]
+- Detect
+- Substitute
+
+Groudon @ White Herb
+Ability: Drought
+Shiny: Yes
+EVs: 4 HP / 244 Atk / 4 Def / 4 SpD / 252 Spe
+Jolly Nature
+- Earthquake
+- Hidden Power [Ghost]
+- Ancient Power
+- Protect

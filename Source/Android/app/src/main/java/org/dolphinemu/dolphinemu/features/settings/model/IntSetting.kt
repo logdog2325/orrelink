@@ -208,6 +208,33 @@ enum class IntSetting(
         0x2A
     ),
 
+    // "Watch a battle": both trainers (0x36 = Chobin), the music and the location
+    // (0 = game default). Same keys as the C++ MAIN_XD_WATCH_*.
+    MAIN_XD_WATCH_MODEL_1(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchModel1",
+        0x36
+    ),
+    MAIN_XD_WATCH_MODEL_2(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchModel2",
+        0x2A
+    ),
+    MAIN_XD_WATCH_MUSIC(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchMusic",
+        0
+    ),
+    MAIN_XD_WATCH_VENUE(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_XD_NETPLAY,
+        "WatchVenue",
+        0
+    ),
+
     // The one-tap battle FORMAT pick, persisted like the Battle Style keys.
     // Same key as the C++ MAIN_XD_FORMAT; values are FormatBridge.FORMAT_*:
     // 1 = Orre Colosseum (the default for a user who never picked one, as in

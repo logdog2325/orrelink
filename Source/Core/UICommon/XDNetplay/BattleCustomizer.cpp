@@ -557,6 +557,8 @@ std::optional<int> s_guest_model;
 // EndSession writes it back, so a desktop user's global cheats preference for
 // other games survives XD sessions unchanged.
 std::optional<bool> s_cheats_before;
+// A watched battle's looks (SetStartSelection).
+std::optional<Selection> s_start_selection;
 // Whether the most recent RegenerateIni left a non-empty block in the file.
 bool s_block_active = false;
 // True between BeginSession and EndSession -- i.e. a netplay room owns the
@@ -1122,6 +1124,11 @@ constexpr int TIMER_GAME_MIN_MIN = 1, TIMER_GAME_MAX_MIN = 99;
 // The timer word to pin, or nullopt when the timer is off.
 static std::optional<u32> TimerWord()
 {
+  {
+    std::lock_guard lock(s_mutex);
+    if (s_start_selection)
+      return std::nullopt;
+  }
   if (!Config::Get(Config::MAIN_XD_TIMER_ENABLED))
     return std::nullopt;
   const int turn_s = std::clamp(Config::Get(Config::MAIN_XD_TIMER_TURN_SECONDS),
@@ -1274,11 +1281,18 @@ Selection ConfigSelection()
   return sel;
 }
 
+void SetStartSelection(std::optional<Selection> selection)
+{
+  std::lock_guard lock(s_mutex);
+  s_start_selection = selection;
+}
+
 void BeginSession()
 {
   {
     std::lock_guard lock(s_mutex);
     s_guest_model.reset();
+    s_start_selection.reset();
     s_cheats_before.reset();
     s_block_active = false;
     s_netplay_session = true;
@@ -1352,7 +1366,7 @@ static std::optional<EmeraldSave> ReadSaveFile(const std::string& path)
 static std::string SocketSavePath(int device)
 {
   if (XDPracticeMode::IsBot(device))
-    return XDPracticeMode::GetSavePath();
+    return XDPracticeMode::GetSavePath(device);
   std::string rom = Config::Get(Config::MAIN_GBA_ROM_PATHS[device]);
   if (rom.empty() || !File::Exists(rom))
     rom = Config::Get(Config::MAIN_GBA_ROM_PATHS[device == 1 ? 2 : 1]);
@@ -1708,8 +1722,13 @@ bool RegenerateFromConfig(std::string* status, StartKind kind, const SeatLooks* 
   // cheats reconciliation can no longer distort it, however many Starts a
   // room sees.
   const bool ou_enabled = Config::Get(Config::MAIN_XD_FORMAT) == FormatRules::FORMAT_OU;
-  return RegenerateIni(ConfigSelection(), ou_enabled, status, /*include_format_rules=*/true, kind,
-                       looks);
+  std::optional<Selection> selection;
+  {
+    std::lock_guard lock(s_mutex);
+    selection = s_start_selection;
+  }
+  return RegenerateIni(selection ? *selection : ConfigSelection(), ou_enabled, status,
+                       /*include_format_rules=*/true, kind, looks);
 }
 
 // ---------------------------------------------------------------------------
@@ -1903,6 +1922,7 @@ void EndSession()
   {
     std::lock_guard lock(s_mutex);
     s_guest_model.reset();
+    s_start_selection.reset();
     cheats_before = s_cheats_before;
     s_cheats_before.reset();
     s_netplay_session = false;

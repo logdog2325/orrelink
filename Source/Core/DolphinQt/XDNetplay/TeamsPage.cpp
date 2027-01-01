@@ -10,6 +10,7 @@
 
 #include <QButtonGroup>
 #include <QClipboard>
+#include <QComboBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -24,6 +25,7 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include "Common/Config/Config.h"
 #include "Common/HttpRequest.h"
@@ -48,22 +50,30 @@ namespace
 {
 const QString IN_USE_KEY = QStringLiteral("xdnetplay/teaminuse");
 constexpr int FULL_TEAM = 6;
+constexpr int NO_FORMAT = -1;
 
 int CurrentFormat()
 {
   return Config::Get(Config::MAIN_XD_FORMAT);
 }
 
-QString FormatName()
+QString FormatName(int format)
 {
-  return QString::fromUtf8(FormatRules::FormatDisplayName(CurrentFormat()));
+  return QString::fromUtf8(FormatRules::FormatDisplayName(format));
 }
 
-TeamView ViewOf(const std::string& text)
+TeamView ViewOf(const std::string& text, int format)
 {
   const XDNetplay::Gen3Data* const data = OrreStyle::GameData();
-  return data ? XDNetplay::MakeTeamView(text, CurrentFormat(), *data) : TeamView{};
+  return data ? XDNetplay::MakeTeamView(text, format, *data) : TeamView{};
 }
+
+// Sits in a list that scrolls: the wheel moves the list and leaves the pick alone.
+class NoWheelComboBox final : public QComboBox
+{
+protected:
+  void wheelEvent(QWheelEvent* event) override { event->ignore(); }
+};
 
 std::vector<int> SpeciesOf(const TeamView& view)
 {
@@ -79,14 +89,14 @@ QString CountText(const TeamView& view)
 }
 
 // What the rules say, as one sentence. Plain when there are no rules to check.
-std::pair<QString, MenuRow::Tone> VerdictText(const TeamView& view)
+std::pair<QString, MenuRow::Tone> VerdictText(const TeamView& view, int format)
 {
   if (view.mons.empty())
     return {QObject::tr("No Pokémon yet"), MenuRow::Tone::Plain};
   if (!view.has_rules)
-    return {QObject::tr("%1 has no team rules").arg(FormatName()), MenuRow::Tone::Plain};
+    return {QObject::tr("%1 has no team rules").arg(FormatName(format)), MenuRow::Tone::Plain};
   if (view.ok)
-    return {QObject::tr("Allowed in %1").arg(FormatName()), MenuRow::Tone::Good};
+    return {QObject::tr("Allowed in %1").arg(FormatName(format)), MenuRow::Tone::Good};
   return {QString::fromStdString(view.reason), MenuRow::Tone::Bad};
 }
 
@@ -163,6 +173,15 @@ TeamsPage::TeamsPage(QWidget* parent) : QWidget(parent)
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->addWidget(m_pages);
+
+  // The format can change while the screen is up, from the room this machine hosts.
+  connect(&Settings::Instance(), &Settings::ConfigChanged, this, [this] {
+    if (!isVisible() || m_seen_format == CurrentFormat())
+      return;
+    Refresh();
+    if (m_pages->currentIndex() == 1)
+      UpdateTextPreview();
+  });
 }
 
 QWidget* TeamsPage::CreateListPage()
@@ -353,6 +372,15 @@ std::string TeamsPage::LoadText(const Key& key)
   return team ? team->text : std::string{};
 }
 
+// A sample team from the list of another format is judged by the format it was made for.
+int TeamsPage::RulesFormat(const Key& key)
+{
+  const int current = CurrentFormat();
+  const XDNetplay::SampleTeam* const team =
+      key.sample ? XDNetplay::FindSampleTeam(key.name.toStdString()) : nullptr;
+  return team && team->format != XDNetplay::SampleTeamsFormat(current) ? team->format : current;
+}
+
 QString TeamsPage::StoredKey(const Key& key)
 {
   return (key.sample ? QStringLiteral("sample:") : QStringLiteral("own:")) + key.name;
@@ -366,7 +394,7 @@ QString TeamsPage::TeamInUse(const std::vector<int>& party)
     return {};
   const Key key{stored.mid(colon + 1), stored.startsWith(QStringLiteral("sample:"))};
   // The save may have been changed elsewhere since.
-  return SpeciesOf(ViewOf(LoadText(key))) == party ? key.name : QString();
+  return SpeciesOf(ViewOf(LoadText(key), CurrentFormat())) == party ? key.name : QString();
 }
 
 void TeamsPage::SetParty(std::vector<int> party)
@@ -374,9 +402,20 @@ void TeamsPage::SetParty(std::vector<int> party)
   m_party = std::move(party);
 }
 
+void TeamsPage::ShowCurrentSamples()
+{
+  m_seen_format = NO_FORMAT;
+}
+
 void TeamsPage::Refresh()
 {
-  m_context->setText(FormatName());
+  const int current_format = CurrentFormat();
+  if (m_seen_format != current_format)
+  {
+    m_seen_format = current_format;
+    m_sample_format = XDNetplay::SampleTeamsFormat(current_format);
+  }
+  m_context->setText(FormatName(current_format));
   ClearLayout(m_list);
   delete m_rows;
   m_rows = new QButtonGroup(this);
@@ -392,7 +431,7 @@ void TeamsPage::Refresh()
     m_list->addWidget(label);
   };
   const auto add_row = [&](const Key& key, const QString& author) {
-    const TeamView view = ViewOf(LoadText(key));
+    const TeamView view = ViewOf(LoadText(key), RulesFormat(key));
     auto* const row = new MenuRow(key.name);
     row->setCheckable(true);
     row->SetIcons(SpeciesOf(view));
@@ -420,9 +459,45 @@ void TeamsPage::Refresh()
   if (saved.empty())
     m_list->addWidget(OrreStyle::MakeNote(tr("None yet. Press New team, or edit a sample team.")));
 
-  const std::vector<XDNetplay::SampleTeam>& samples = XDNetplay::GetSampleTeams();
-  if (!samples.empty())
-    add_heading(tr("Sample teams for Orre Colosseum"));
+  // One list of sample teams at a time. The others that hold teams are a pick away.
+  const std::vector<XDNetplay::SampleTeam>& samples = XDNetplay::GetSampleTeams(m_sample_format);
+  std::vector<int> lists;
+  for (const int format : XDNetplay::SampleTeamFormats())
+  {
+    if (format == m_sample_format || !XDNetplay::GetSampleTeams(format).empty())
+      lists.push_back(format);
+  }
+  if (lists.size() > 1)
+  {
+    auto* const heading = new QWidget;
+    auto* const heading_layout = new QHBoxLayout(heading);
+    heading_layout->setContentsMargins(Px(4), Px(12), 0, Px(2));
+    heading_layout->setSpacing(Px(8));
+    auto* const combo = new NoWheelComboBox;
+    combo->setAccessibleName(tr("Sample teams for"));
+    combo->setToolTip(tr("Each format has its own sample teams."));
+    for (const int format : lists)
+      combo->addItem(FormatName(format), format);
+    combo->setCurrentIndex(combo->findData(m_sample_format));
+    heading_layout->addWidget(OrreStyle::MakeNote(tr("Sample teams for")));
+    heading_layout->addWidget(combo);
+    heading_layout->addStretch(1);
+    m_list->addWidget(heading);
+    // Queued: the list, this box included, is built anew.
+    connect(combo, &QComboBox::activated, this, [this, combo](int index) {
+      const int format = combo->itemData(index).toInt();
+      if (format == m_sample_format)
+        return;
+      m_sample_format = format;
+      QueueOnObject(this, [this] { Refresh(); });
+    });
+    if (samples.empty())
+      m_list->addWidget(OrreStyle::MakeNote(tr("None for %1.").arg(FormatName(m_sample_format))));
+  }
+  else if (!samples.empty())
+  {
+    add_heading(tr("Sample teams for %1").arg(FormatName(m_sample_format)));
+  }
   for (const XDNetplay::SampleTeam& team : samples)
     add_row({QString::fromStdString(team.name), true}, QString::fromStdString(team.author));
   m_list->addStretch(1);
@@ -450,9 +525,10 @@ void TeamsPage::Select(const Key& key)
 {
   m_selected = key;
   const bool any = !key.name.isEmpty();
-  const TeamView view = any ? ViewOf(LoadText(key)) : TeamView{};
+  const int format = RulesFormat(key);
+  const TeamView view = any ? ViewOf(LoadText(key), format) : TeamView{};
   m_panel_name->setText(any ? key.name : tr("No team"));
-  const auto [verdict, tone] = VerdictText(view);
+  const auto [verdict, tone] = VerdictText(view, format);
   m_panel_verdict->setText(verdict);
   OrreStyle::SetTone(m_panel_verdict, tone);
   m_panel_team->SetTeam(view.mons);
@@ -467,9 +543,15 @@ void TeamsPage::Select(const Key& key)
       return QStringLiteral("<a style=\"color:#FFFFFF\" href=\"%1\">%2</a>")
           .arg(QString::fromStdString(url).toHtmlEscaped(), text.toHtmlEscaped());
     };
+    // The thread of the list the team is in, when its index names one.
+    const std::string thread_url = XDNetplay::SampleTeamsThreadUrl(sample->format);
     m_panel_author->setText(
         tr("by %1").arg(QString::fromStdString(sample->author)).toHtmlEscaped() +
-        QStringLiteral(" &nbsp; ") + link(XDNetplay::SAMPLE_TEAMS_THREAD_URL, tr("Smogon thread")) +
+        (thread_url.empty() ?
+             QString() :
+             QStringLiteral(" &nbsp; ") + link(thread_url, thread_url.find("smogon.com") != std::string::npos ?
+                                                        tr("Smogon thread") :
+                                                        tr("Source page"))) +
         (sample->source.empty() ?
              QString() :
              QStringLiteral(" &nbsp; ") + link(sample->source, tr("Original"))));
@@ -503,11 +585,12 @@ void TeamsPage::ShowTeam(const Key& key, bool as_text)
 
 void TeamsPage::UpdateTextPreview()
 {
-  m_view = ViewOf(m_text_edit->toPlainText().toStdString());
+  const int format = RulesFormat(m_open);
+  m_view = ViewOf(m_text_edit->toPlainText().toStdString(), format);
   m_text_preview->SetTeam(m_view.mons);
   m_team_title->setText(m_open.name.isEmpty() ? tr("New team") : m_open.name);
   m_team_context->setText(CountText(m_view));
-  const auto [verdict, tone] = VerdictText(m_view);
+  const auto [verdict, tone] = VerdictText(m_view, format);
   m_rules_text->setText(verdict);
   OrreStyle::SetTone(m_rules_text, tone);
   m_rules_mark->setVisible(m_view.has_rules && !m_view.mons.empty());
@@ -576,7 +659,7 @@ void TeamsPage::TeamWasUsed(bool ok, const QString& message)
   if (ok)
   {
     Settings::GetQSettings().setValue(IN_USE_KEY, StoredKey(m_selected));
-    m_party = SpeciesOf(ViewOf(LoadText(m_selected)));
+    m_party = SpeciesOf(ViewOf(LoadText(m_selected), CurrentFormat()));
     Refresh();
   }
   m_use_button->setEnabled(true);

@@ -1,0 +1,61 @@
+Vigoroth @ Choice Band
+Ability: Vital Spirit
+Level: 50
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Return
+- Shadow Ball
+- Earthquake
+- Double-Edge
+
+Haunter @ Quick Claw
+Ability: Levitate
+Level: 50
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Shadow Ball
+- Explosion
+- Swagger
+- Protect
+
+Kadabra @ Bright Powder
+Ability: Synchronize
+Level: 50
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunder Punch
+- Psychic
+- Encore
+- Protect
+
+Metang @ Lum Berry
+Ability: Clear Body
+Level: 50
+EVs: 60 HP / 196 Atk / 252 Spe
+Jolly Nature
+- Explosion
+- Meteor Mash
+- Earthquake
+- Protect
+
+Growlithe @ White Herb
+Ability: Intimidate
+Level: 50
+EVs: 4 HP / 72 Def / 248 SpA / 4 SpD / 180 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def / 30 SpA
+- Overheat
+- Hidden Power [Water]
+- Substitute
+- Protect
+
+Lombre @ Mystic Water
+Ability: Swift Swim
+Level: 50
+EVs: 252 SpA / 88 SpD / 168 Spe
+Modest Nature
+- Fake Out
+- Hydro Pump
+- Rain Dance
+- Protect

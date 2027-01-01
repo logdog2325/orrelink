@@ -522,7 +522,7 @@ void MenuRow::paintEvent(QPaintEvent*)
     p.drawImage(QRect(left, middle - size / 2, size, size), FrontPicture(m_picture));
     left += size + Px(12);
   }
-  if (m_control)
+  if (m_control && !m_control->isHidden())
     right = m_control->x() - Px(12);
   if (m_mark)
   {

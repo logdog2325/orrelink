@@ -9,11 +9,13 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "Common/FileUtil.h"
+#include "Common/StringUtil.h"
 #include "UICommon/XDNetplay/BattleCustomizer.h"
 #include "UICommon/XDNetplay/FormatRules.h"
 #include "UICommon/XDNetplay/Gen3Data.h"
@@ -236,6 +238,145 @@ TEST(TeamScreens, SampleTeams)
     }
   }
   EXPECT_TRUE(LoadSampleTeams(XDNETPLAY_SYS_DIR "nothing here/").empty());
+}
+
+TEST(TeamScreens, SampleTeamFormats)
+{
+  using namespace FormatRules;
+  EXPECT_EQ(SampleTeamFormats(),
+            (std::vector<int>{FORMAT_ORRE_COLOSSEUM, FORMAT_ORRE_UNLIMITED, FORMAT_ORRE_LIMITED,
+                              FORMAT_HOENN_STADIUM, FORMAT_REALGAM, FORMAT_PYRITE, FORMAT_PHENAC,
+                              FORMAT_DOUBLES_OU, FORMAT_OU}));
+  EXPECT_EQ(SampleTeamsFormat(FORMAT_HOENN_UNLIMITED), FORMAT_HOENN_STADIUM);
+  EXPECT_EQ(SampleTeamsFormat(FORMAT_HOENN_LIMITED), FORMAT_ORRE_LIMITED);
+  // Every other format, known or not, shows the Orre Colosseum list.
+  for (const int format : {-2, -1, FORMAT_FREE, FORMAT_MULTI, FORMAT_REALGAM_CLASSIC, 14, 40})
+    EXPECT_EQ(SampleTeamsFormat(format), FORMAT_ORRE_COLOSSEUM) << format;
+  for (const int format : SampleTeamFormats())
+    EXPECT_EQ(SampleTeamsFormat(format), format);
+}
+
+// Made-up folders: a list and two lists below it, one of them without an index.
+TEST(TeamScreens, SampleTeamFolders)
+{
+  const std::string root = File::CreateTempDir() + "/";
+  ASSERT_GT(root.size(), 1u);
+  const auto write = [&root](const std::string& file, const std::string& text) {
+    ASSERT_TRUE(File::CreateFullPath(root + file));
+    ASSERT_TRUE(File::WriteStringToFile(root + file, text));
+  };
+  write("index.tsv", "# Made up\n# order, group, file, author, source\n"
+                     "1\tSelected\tTop.txt\tsomebody\thttps://pokepast.es/0\n"
+                     // Only files of the folder itself count.
+                     "2\tSelected\tBelow/First.txt\tsomebody\n");
+  write("Top.txt", "Snorlax @ Leftovers\r\n");
+  write("Below/index.tsv", "# Teams from a thread:\r\n"
+                           "# https://example.org/threads/1/post-2 \r\n"
+                           "# https://example.org/not-this\r\n"
+                           "2\tAdditional\tSecond.txt\tB\r\n"
+                           "1\tSelected\tFirst.txt\tA\thttps://pokepast.es/1\r\n"
+                           "3\tSelected\tGone.txt\tC\n"
+                           "# https://example.org/nor-this\n");
+  write("Below/First.txt", "Zapdos\n");
+  write("Below/Second.txt", "Gengar\n");
+  write("Empty/readme.txt", "no index here");
+
+  const auto top = LoadSampleTeams(root);
+  ASSERT_EQ(top.size(), 1u);
+  EXPECT_EQ(top[0].name, "Top");
+  EXPECT_EQ(top[0].text, "Snorlax @ Leftovers\n");
+  EXPECT_EQ(top[0].format, FormatRules::FORMAT_ORRE_COLOSSEUM);
+  EXPECT_EQ(LoadSampleTeamsThread(root), "");
+
+  const auto below = LoadSampleTeams(root + "Below/", FormatRules::FORMAT_DOUBLES_OU);
+  ASSERT_EQ(below.size(), 2u);
+  EXPECT_EQ(below[0].name, "Second");
+  EXPECT_EQ(below[0].group, "Additional");
+  EXPECT_EQ(below[0].source, "");
+  EXPECT_EQ(below[1].name, "First");
+  EXPECT_EQ(below[1].author, "A");
+  EXPECT_EQ(below[1].source, "https://pokepast.es/1");
+  EXPECT_EQ(below[1].format, FormatRules::FORMAT_DOUBLES_OU);
+  EXPECT_EQ(LoadSampleTeamsThread(root + "Below/"), "https://example.org/threads/1/post-2");
+
+  EXPECT_TRUE(LoadSampleTeams(root + "Empty/", FormatRules::FORMAT_OU).empty());
+  EXPECT_EQ(LoadSampleTeamsThread(root + "Empty/"), "");
+  EXPECT_TRUE(LoadSampleTeams(root + "Missing/", FormatRules::FORMAT_OU).empty());
+  EXPECT_EQ(LoadSampleTeamsThread(root + "Missing/"), "");
+  File::DeleteDirRecursively(root);
+}
+
+// The lists that ship: every one holds teams, and every team is sound and allowed.
+TEST(TeamScreens, ShippedSampleTeamLists)
+{
+  const Gen3Data data = LoadData();
+  const std::string root = XDNETPLAY_SYS_DIR "SampleTeams/";
+  EXPECT_TRUE(LoadSampleTeamsThread(root).starts_with("https://www.smogon.com/forums/threads/"));
+
+  // A team is found by its name alone, so no two lists may share one. Saved teams are files
+  // named after the team, hence without regard to case.
+  std::set<std::string> names;
+  const auto claim_names = [&names](const std::vector<SampleTeam>& teams) {
+    for (const SampleTeam& team : teams)
+    {
+      std::string lower = team.name;
+      std::ranges::transform(lower, lower.begin(), [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+      });
+      EXPECT_TRUE(names.insert(lower).second) << team.name;
+    }
+  };
+  claim_names(LoadSampleTeams(root));
+
+  const std::pair<const char*, int> lists[] = {
+      {"OrreUnlimited/", FormatRules::FORMAT_ORRE_UNLIMITED},
+      {"OrreLimited/", FormatRules::FORMAT_ORRE_LIMITED},
+      {"HoennStadium/", FormatRules::FORMAT_HOENN_STADIUM},
+      {"Realgam/", FormatRules::FORMAT_REALGAM},
+      {"Pyrite/", FormatRules::FORMAT_PYRITE},
+      {"Phenac/", FormatRules::FORMAT_PHENAC},
+      {"DoublesOU/", FormatRules::FORMAT_DOUBLES_OU},
+      {"OU/", FormatRules::FORMAT_OU}};
+  for (const auto& [folder, format] : lists)
+  {
+    SCOPED_TRACE(folder);
+    const auto teams = LoadSampleTeams(root + folder, format);
+    std::string index;
+    ASSERT_TRUE(File::ReadFileToString(root + folder + "index.tsv", index));
+    // Every line of the index is a team that loaded.
+    const auto lines = std::ranges::count_if(SplitString(index, '\n'), [](const auto& line) {
+      return line.find('\t') != std::string::npos && !line.starts_with('#');
+    });
+    EXPECT_FALSE(teams.empty());
+    EXPECT_EQ(teams.size(), static_cast<size_t>(lines));
+    EXPECT_TRUE(LoadSampleTeamsThread(root + folder).starts_with("https://"));
+    claim_names(teams);
+    for (const SampleTeam& team : teams)
+    {
+      SCOPED_TRACE(team.name);
+      EXPECT_EQ(team.format, format);
+      EXPECT_FALSE(team.author.empty());
+      const TeamView view = MakeTeamView(team.text, format, data);
+      EXPECT_EQ(view.has_rules, FormatRules::HasTeamRules(format));
+      EXPECT_TRUE(view.ok) << view.reason;
+      EXPECT_EQ(view.mons.size(), 6u);
+      for (const TeamMonView& mon : view.mons)
+      {
+        SCOPED_TRACE(mon.name);
+        EXPECT_NE(mon.species, 0);
+        EXPECT_FALSE(mon.moves.empty());
+        for (const std::string& move : mon.moves)
+          EXPECT_TRUE(data.MoveId(move) || move.starts_with("Hidden Power")) << move;
+      }
+      // The same verdict from the rules themselves, as the gates ask them.
+      if (FormatRules::HasTeamRules(format))
+      {
+        const FormatRules::Verdict verdict =
+            FormatRules::ValidateSets(format, ShowdownParser::ParseTeam(team.text), data);
+        EXPECT_TRUE(verdict.ok) << verdict.reason;
+      }
+    }
+  }
 }
 
 TEST(TeamScreens, TeamSummary)

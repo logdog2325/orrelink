@@ -1,0 +1,55 @@
+Registeel @ Leftovers
+Ability: Clear Body
+EVs: 252 HP / 80 Def / 176 SpD
+Careful Nature
+- Thunder Wave
+- Seismic Toss
+- Explosion
+- Counter
+
+Heracross @ Salac Berry
+Ability: Swarm
+EVs: 252 Atk / 4 SpD / 252 Spe
+Adamant Nature
+- Focus Punch
+- Megahorn
+- Swords Dance
+- Endure
+
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 168 HP / 252 Atk / 88 Spe
+Naughty Nature
+- Psychic
+- Earthquake
+- Meteor Mash
+- Explosion
+
+Moltres @ Chesto Berry
+Ability: Pressure
+EVs: 248 HP / 8 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Will-O-Wisp
+- Flamethrower
+- Hidden Power [Grass]
+- Rest
+
+Zapdos @ Iapapa Berry
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Thunder Wave
+- Toxic
+
+Gengar @ Silk Scarf
+Ability: Levitate
+EVs: 252 Atk / 4 SpA / 252 Spe
+Naive Nature
+- Giga Drain
+- Taunt
+- Explosion
+- Ice Punch

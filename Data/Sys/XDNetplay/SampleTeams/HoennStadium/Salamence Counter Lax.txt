@@ -1,0 +1,56 @@
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 164 HP / 252 Atk / 92 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Shadow Ball
+
+Latios @ Lum Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Calm Mind
+- Psychic
+- Dragon Claw
+- Thunderbolt
+
+Zapdos @ Bright Powder
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Roar
+- Light Screen
+- Thunderbolt
+- Hidden Power [Grass]
+
+Gengar @ Magnet
+Ability: Levitate
+EVs: 4 Atk / 252 SpA / 252 Spe
+Hasty Nature
+- Explosion
+- Thunderbolt
+- Destiny Bond
+- Ice Punch
+
+Salamence @ Salac Berry
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Adamant Nature
+IVs: 30 Def / 30 SpD
+- Dragon Dance
+- Hidden Power [Ghost]
+- Earthquake
+- Rock Slide
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 252 Atk / 252 Def / 4 Spe
+Adamant Nature
+- Self-Destruct
+- Counter
+- Shadow Ball
+- Return

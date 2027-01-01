@@ -1,0 +1,57 @@
+Raikou @ Magnet
+Ability: Pressure
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Thunderbolt
+- Calm Mind
+- Crunch
+
+Arcanine @ Charcoal
+Ability: Intimidate
+EVs: 248 HP / 12 Def / 72 SpA / 176 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Protect
+- Fire Blast
+- Helping Hand
+- Hidden Power [Grass]
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Ancient Power
+- Hidden Power [Flying]
+- Earthquake
+- Double-Edge
+
+Marowak @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 84 Atk / 172 SpD
+Careful Nature
+- Protect
+- Bonemerang
+- Counter
+- Brick Break
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 232 HP / 68 Def / 68 SpA / 140 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Protect
+- Thunderbolt
+- Light Screen
+- Hidden Power [Grass]
+
+Regice @ Leftovers
+Ability: Clear Body
+EVs: 252 HP / 120 Def / 136 SpA
+Modest Nature
+IVs: 0 Atk
+- Protect
+- Ice Beam
+- Thunder Wave
+- Thunderbolt

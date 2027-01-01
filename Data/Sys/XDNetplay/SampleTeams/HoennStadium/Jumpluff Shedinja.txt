@@ -1,0 +1,56 @@
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 248 HP / 252 Atk / 8 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Rock Slide
+- Explosion
+
+Latias @ Bright Powder
+Ability: Levitate
+EVs: 248 HP / 128 Def / 92 SpA / 4 SpD / 36 Spe
+Bold Nature
+IVs: 0 Atk
+- Recover
+- Thunder Wave
+- Psychic
+- Dragon Claw
+
+Jumpluff @ Leftovers
+Ability: Chlorophyll
+EVs: 248 HP / 8 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Sleep Powder
+- Substitute
+- Leech Seed
+- Protect
+
+Swampert @ Quick Claw
+Ability: Torrent
+EVs: 252 HP / 168 Def / 88 SpD
+Relaxed Nature
+- Earthquake
+- Ice Beam
+- Rest
+- Sleep Talk
+
+Shedinja @ Lum Berry
+Ability: Wonder Guard
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpA / 30 SpD / 30 Spe
+- Shadow Ball
+- Protect
+- Toxic
+- Hidden Power [Fighting]
+
+Snorlax @ Chesto Berry
+Ability: Thick Fat
+EVs: 12 HP / 216 Atk / 104 Def / 176 SpD
+Adamant Nature
+- Rest
+- Earthquake
+- Shadow Ball
+- Body Slam

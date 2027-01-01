@@ -1,0 +1,56 @@
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 232 HP / 68 Def / 68 SpA / 140 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Rain Dance
+- Thunder
+- Light Screen
+- Hidden Power [Grass]
+
+Regirock @ Choice Band
+Ability: Clear Body
+EVs: 244 HP / 252 Atk / 12 Spe
+Adamant Nature
+- Hidden Power [Rock]
+- Earthquake
+- Brick Break
+- Thunder Wave
+
+Ludicolo @ Lum Berry
+Ability: Swift Swim
+EVs: 168 HP / 248 SpA / 92 Spe
+Modest Nature
+- Fake Out
+- Hydro Pump
+- Ice Beam
+- Protect
+
+Kingdra @ Mystic Water
+Ability: Swift Swim
+EVs: 100 HP / 248 SpA / 160 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Rain Dance
+- Protect
+
+Blissey (F) @ Leftovers
+Ability: Natural Cure
+EVs: 252 Def / 252 SpD / 4 Spe
+Bold Nature
+IVs: 0 Atk
+- Thunder Wave
+- Seismic Toss
+- Soft-Boiled
+- Rain Dance
+
+Salamence @ Choice Band
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Earthquake
+- Hidden Power [Bug]
+- Aerial Ace
+- Double-Edge

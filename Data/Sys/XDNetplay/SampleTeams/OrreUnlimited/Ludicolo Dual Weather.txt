@@ -1,0 +1,53 @@
+Mewtwo @ Petaya Berry
+Ability: Pressure
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+- Psychic
+- Fire Blast
+- Thunder
+- Substitute
+
+Latias (F) @ Leftovers
+Ability: Levitate
+EVs: 164 HP / 92 SpA / 252 Spe
+Timid Nature
+- Thunder
+- Ice Beam
+- Icy Wind
+- Helping Hand
+
+Lugia @ Choice Band
+Ability: Pressure
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Aeroblast
+- Ancient Power
+- Earthquake
+- Hydro Pump
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 252 Atk / 4 Def / 252 Spe
+Adamant Nature
+- Earthquake
+- Hidden Power [Rock]
+- Swords Dance
+- Endure
+
+Kyogre @ Lum Berry
+Ability: Drizzle
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+- Hydro Pump
+- Ice Beam
+- Thunder
+- Protect
+
+Ludicolo (F) @ Cheri Berry
+Ability: Swift Swim
+EVs: 120 HP / 252 SpA / 136 Spe
+Modest Nature
+- Hydro Pump
+- Giga Drain
+- Icy Wind
+- Fake Out

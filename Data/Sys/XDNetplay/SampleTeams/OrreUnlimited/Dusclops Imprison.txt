@@ -1,0 +1,56 @@
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpD / 30 Spe
+- Swords Dance
+- Earthquake
+- Hidden Power [Rock]
+- Protect
+
+Snorlax @ Chesto Berry
+Ability: Thick Fat
+EVs: 200 HP / 56 Atk / 192 Def / 56 SpD / 4 Spe
+Careful Nature
+- Curse
+- Amnesia
+- Rest
+- Body Slam
+
+Dusclops @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 40 Def / 216 SpD
+Sassy Nature
+- Imprison
+- Protect
+- Earthquake
+- Ice Beam
+
+Heracross @ Choice Band
+Ability: Guts
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpD
+- Brick Break
+- Rock Slide
+- Megahorn
+- Hidden Power [Ghost]
+
+Kyogre @ Cheri Berry
+Ability: Drizzle
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunder
+- Protect
+- Hydro Pump
+- Icy Wind
+
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 32 Atk / 224 SpA / 252 Spe
+Mild Nature
+- Ice Beam
+- Thunder
+- Self-Destruct
+- Protect

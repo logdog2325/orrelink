@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,9 +36,22 @@ struct TeamMember
 void SetTeams(std::vector<TeamMember> side1, std::vector<TeamMember> side2);
 void ClearTeams();
 
+// A battle that is only watched, a bot on each side: its records say so, with the format and both
+// teams' names. They are also saved at each new turn, should the game never get to end it.
+struct Watched
+{
+  std::string format;
+  std::array<std::string, 2> team_names;
+};
+// Until it is taken back with nullopt.
+void SetWatched(std::optional<Watched> watched);
+// What a bot weighed for an answer in the battle that runs: goes into
+// battle_<stamp>_<n>_options.txt next to its record. Only while a battle is watched.
+void AddOptions(const std::string& text);
+
 void OnField(Core::System& system);
 // A word XD writes to the GBA on SI channel `device`. At each choice XD sends that GBA a block
-// listing its side's four Pokemon in battle, which says which four of the six were brought.
+// listing its side's Pokemon in battle, which says which of the six were brought.
 void OnLinkWrite(int device, const u8* word);
 // The game is stopping: a battle still open is written as far as it got.
 void Finish();

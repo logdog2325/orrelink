@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
@@ -52,6 +54,7 @@ fun BattleStyleDropdown(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     enabled: Boolean = true,
+    description: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = options.firstOrNull { it.id == selectedId }?.let { optionLabel(it) }
@@ -77,6 +80,9 @@ fun BattleStyleDropdown(
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
+                .semantics {
+                    if (description != null) contentDescription = "$description, $selectedName"
+                }
         )
 
         ExposedDropdownMenu(
@@ -164,6 +170,7 @@ fun FormatDropdown(
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
+    description: String? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = (formats.firstOrNull { it.first == selectedId }
@@ -185,6 +192,9 @@ fun FormatDropdown(
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
+                .semantics {
+                    if (description != null) contentDescription = "$description, $selectedName"
+                }
         )
 
         ExposedDropdownMenu(

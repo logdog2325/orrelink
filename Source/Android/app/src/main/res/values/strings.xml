@@ -1149,7 +1149,7 @@ It can efficiently compress both junk data and encrypted Wii data.
          every message agrees across platforms. -->
     <string name="xd_format_label">Format</string>
     <string name="xd_format_hint_free">No patches, no team rules. Anything a Gen 3 save can hold.</string>
-    <string name="xd_format_hint_ou">Applies to rooms you host: runs the community $XD OU Fixes patches for both players (bring 6, pick 4, and its mechanics fixes). No team rules.</string>
+    <string name="xd_format_hint_ou">Applies to rooms you host: runs the community $XD OU Fixes patches for both players. No team rules. XD\'s rules screen starts at singles with all six.</string>
     <string name="xd_format_hint_unlimited">Applies to rooms you host: the rules screen is pre-set to Lv 100 doubles. All Pokémon and items are allowed, Soul Dew included. Species and Item Clause still apply.</string>
     <string name="xd_format_hint_limited">Applies to rooms you host: the rules screen is pre-set to LEVEL 50 doubles. Pokémon above Lv 50 cannot enter. All legendaries are banned (the Orre Colosseum list plus Articuno, Zapdos, Moltres, Raikou, Entei, Suicune, the Regis, Latias and Latios); no duplicate species or items; Soul Dew banned.</string>
     <string name="xd_format_hint_hoenn_suffix">" Entries: bring 6, pick 3."</string>
@@ -1189,6 +1189,7 @@ It can efficiently compress both junk data and encrypted Wii data.
          into the host's GBA port 2 save, nothing is sent) and the in-room
          music and location picker. Result lines come from the shared core. -->
     <string name="xd_room_submit_team">Submit Team</string>
+    <string name="xd_end_watched_battle">End battle</string>
     <string name="xd_room_music_location">Music &amp; Location</string>
     <string name="xd_room_music_location_hint">Applies from the next battle, for both players. Works while XD is running too.</string>
     <string name="xd_live_style_no_room">Only the host of an open room can change this.</string>

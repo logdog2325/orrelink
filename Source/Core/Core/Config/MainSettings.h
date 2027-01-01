@@ -259,6 +259,14 @@ extern const Info<int> MAIN_XD_STYLE_VENUE;
 extern const Info<std::string> MAIN_XD_PRACTICE_NAME;
 extern const Info<int> MAIN_XD_PRACTICE_MODEL;
 extern const Info<std::string> MAIN_XD_PRACTICE_TEAM;
+// "Watch a battle", the bot on both sides: GBA 1's and GBA 2's team (as above) and trainer model,
+// the music and the location (0 = game default).
+extern const Info<std::string> MAIN_XD_WATCH_TEAM_1;
+extern const Info<std::string> MAIN_XD_WATCH_TEAM_2;
+extern const Info<int> MAIN_XD_WATCH_MODEL_1;
+extern const Info<int> MAIN_XD_WATCH_MODEL_2;
+extern const Info<int> MAIN_XD_WATCH_MUSIC;
+extern const Info<int> MAIN_XD_WATCH_VENUE;
 extern const Info<int> MAIN_XD_FORMAT;
 // Shows the Multi format (four players, XD's "GBA + GBA VS GBA + GBA") in the format lists.
 // On by default and labeled experimental in the lists; False hides it.

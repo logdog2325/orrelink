@@ -6,12 +6,13 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import java.util.concurrent.ConcurrentHashMap
 import org.dolphinemu.dolphinemu.services.GameFileCacheManager
 
 /**
  * What the team screens show, from shared core (Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp):
- * the bundled sample teams, a summary of a team with its rules result, and Pokémon pictures read
- * from the player's own Emerald ROM.
+ * the bundled sample teams (one list per kind of format, so that no picker grows long), a summary
+ * of a team with its rules result, and Pokémon pictures read from the player's own Emerald ROM.
  */
 object TeamsBridge {
     data class SampleTeam(
@@ -19,7 +20,9 @@ object TeamsBridge {
         val group: String,
         val author: String,
         val source: String,
-        val text: String
+        val text: String,
+        /** The list it is in: one of [sampleTeamFormats]. */
+        val format: Int
     )
 
     data class Mon(
@@ -48,12 +51,29 @@ object TeamsBridge {
     /** [bottom] = rows down to the lowest visible one, out of the image's height. */
     data class Sprite(val image: ImageBitmap, val bottom: Int)
 
-    val sampleTeams: List<SampleTeam> by lazy {
-        nativeSampleTeams().toList().chunked(5).filter { it.size == 5 }
-            .map { SampleTeam(it[0], it[1], it[2], it[3], it[4]) }
+    /** The formats with sample teams of their own, in picker order (Orre Colosseum first). */
+    val sampleTeamFormats: List<Int> by lazy { nativeSampleTeamFormats().toList() }
+
+    /** The one of [sampleTeamFormats] whose list a format shows; Orre Colosseum's by default. */
+    fun sampleTeamsFormat(format: Int): Int = nativeSampleTeamsFormat(format)
+
+    private val sampleLists = ConcurrentHashMap<Int, List<SampleTeam>>()
+
+    /** The sample teams of the list [format] shows, read once a list. May be empty. */
+    fun sampleTeams(format: Int): List<SampleTeam> {
+        val list = sampleTeamsFormat(format)
+        return sampleLists.getOrPut(list) {
+            nativeSampleTeams(list).toList().chunked(5).filter { it.size == 5 }
+                .map { SampleTeam(it[0], it[1], it[2], it[3], it[4], list) }
+        }
     }
 
-    val sampleTeamsThread: String by lazy { nativeSampleTeamsThread() }
+    /** The thread or page the teams of that list were collected from; "" when it names none. */
+    fun sampleTeamsThread(format: Int): String = nativeSampleTeamsThread(format)
+
+    /** The list a sample team of this name is in, null when there is none. Names are unique. */
+    fun sampleTeamFormatOf(name: String): Int? =
+        sampleTeamFormats.firstOrNull { list -> sampleTeams(list).any { it.name == name } }
 
     fun describe(text: String, format: Int): Team {
         val flat = nativeDescribeTeam(text, format)
@@ -112,9 +132,13 @@ object TeamsBridge {
 
     private external fun nativeTrainerFace(path: String, modelId: Int): IntArray?
 
-    private external fun nativeSampleTeams(): Array<String>
+    private external fun nativeSampleTeams(format: Int): Array<String>
 
-    private external fun nativeSampleTeamsThread(): String
+    private external fun nativeSampleTeamsThread(format: Int): String
+
+    private external fun nativeSampleTeamsFormat(format: Int): Int
+
+    private external fun nativeSampleTeamFormats(): IntArray
 
     private external fun nativeDescribeTeam(text: String, format: Int): Array<String>
 

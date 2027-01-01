@@ -1,0 +1,55 @@
+Kyogre @ Chesto Berry
+Ability: Drizzle
+EVs: 220 HP / 252 SpA / 36 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Thunder
+- Protect
+
+Latios (M) @ Quick Claw
+Ability: Levitate
+EVs: 4 HP / 36 Def / 252 SpA / 216 Spe
+Modest Nature
+IVs: 0 Atk
+- Solar Beam
+- Ice Beam
+- Thunder
+- Protect
+
+Groudon @ Lum Berry
+Ability: Drought
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Earthquake
+- Rock Slide
+- Protect
+- Swords Dance
+
+Ludicolo (F) @ Bright Powder
+Ability: Swift Swim
+EVs: 140 HP / 4 Def / 248 SpA / 116 Spe
+Modest Nature
+- Fake Out
+- Icy Wind
+- Hydro Pump
+- Solar Beam
+
+Metagross @ Leftovers
+Ability: Clear Body
+EVs: 252 HP / 252 Atk / 4 Def
+Adamant Nature
+- Explosion
+- Icy Wind
+- Protect
+- Meteor Mash
+
+Snorlax (F) @ Silk Scarf
+Ability: Thick Fat
+EVs: 252 HP / 252 Atk / 4 Def
+Adamant Nature
+- Return
+- Protect
+- Self-Destruct
+- Shadow Ball

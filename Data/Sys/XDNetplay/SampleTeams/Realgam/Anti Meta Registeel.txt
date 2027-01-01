@@ -1,0 +1,57 @@
+Articuno @ Petaya Berry
+Ability: Pressure
+EVs: 200 HP / 252 SpA / 56 Spe
+Modest Nature
+IVs: 0 Atk
+- Agility
+- Substitute
+- Ice Beam
+- Protect
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunder
+- Hidden Power [Ice]
+- Thunder Wave
+- Detect
+
+Groudon @ Choice Band
+Ability: Drought
+EVs: 204 HP / 252 Atk / 20 SpD / 32 Spe
+Adamant Nature
+IVs: 30 Def / 30 SpD
+- Earthquake
+- Ancient Power
+- Hidden Power [Ghost]
+- Sleep Talk
+
+Kyogre @ Mystic Water
+Ability: Drizzle
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Thunder
+- Calm Mind
+- Protect
+
+Registeel @ Chesto Berry
+Ability: Clear Body
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+- Amnesia
+- Rest
+- Thunder Wave
+- Seismic Toss
+
+Snorlax @ Quick Claw
+Ability: Thick Fat
+EVs: 252 Atk / 252 Def / 4 Spe
+Adamant Nature
+- Self-Destruct
+- Return
+- Earthquake
+- Protect

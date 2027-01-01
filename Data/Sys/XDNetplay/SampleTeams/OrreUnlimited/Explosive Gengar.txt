@@ -1,0 +1,56 @@
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Ice Beam
+- Thunderbolt
+- Substitute
+- Protect
+
+Kyogre @ Leftovers
+Ability: Drizzle
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Thunder
+- Protect
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Earthquake
+- Ancient Power
+- Swords Dance
+- Endure
+
+Snorlax @ Quick Claw
+Ability: Thick Fat
+EVs: 76 HP / 160 Atk / 252 Def / 20 Spe
+Adamant Nature
+- Body Slam
+- Self-Destruct
+- Shadow Ball
+- Protect
+
+Gengar @ Silk Scarf
+Ability: Levitate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Explosion
+- Will-O-Wisp
+- Night Shade
+- Skill Swap
+
+Jumpluff @ Cheri Berry
+Ability: Chlorophyll
+EVs: 252 HP / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Sleep Powder
+- Encore
+- Protect
+- Helping Hand

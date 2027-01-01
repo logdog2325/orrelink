@@ -101,7 +101,22 @@ object BattleStyleBridge {
 
     private external fun nativePreparePracticeBoot(): String
 
-    /** Takes back a practice boot that never started. Does nothing while a game runs. */
+    /** The same for a watched battle, the bot on both GBAs. [cancelPractice] takes it back too. */
+    fun prepareWatchBoot(): String? = nativePrepareWatchBoot().ifEmpty { null }
+
+    private external fun nativePrepareWatchBoot(): String
+
+    /** Whether a watched battle is running: only then is there an "End battle". */
+    fun isWatching(): Boolean = nativeIsWatching()
+
+    private external fun nativeIsWatching(): Boolean
+
+    /** Whether the bot plays in this process: a practice or watched battle. */
+    fun isBotBattle(): Boolean = nativeIsBotBattle()
+
+    private external fun nativeIsBotBattle(): Boolean
+
+    /** Takes back a practice or watch boot that never started. Does nothing while a game runs. */
     fun cancelPractice() = nativeCancelPractice()
 
     private external fun nativeCancelPractice()

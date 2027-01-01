@@ -22,6 +22,7 @@ import org.dolphinemu.dolphinemu.databinding.FragmentIngameMenuBinding
 import org.dolphinemu.dolphinemu.features.settings.model.AchievementModel
 import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
 import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
+import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
 import org.dolphinemu.dolphinemu.utils.InsetsHelper
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
 
@@ -93,6 +94,14 @@ class MenuFragment : Fragment(), View.OnClickListener {
         for (childIndex in 0 until options.childCount) {
             val button = options.getChildAt(childIndex) as Button
             button.setOnClickListener(this)
+        }
+
+        // Only while the bots play each other. It stops the game like Exit, and keeps the log.
+        if (BattleStyleBridge.isWatching()) {
+            binding.menuEndWatchedBattle.visibility = View.VISIBLE
+            binding.menuEndWatchedBattle.setOnClickListener(this)
+            // Neither GBA has a screen to show.
+            binding.menuToggleGbaScreen.visibility = View.GONE
         }
 
         binding.menuExit.setOnClickListener(this)
@@ -230,6 +239,10 @@ class MenuFragment : Fragment(), View.OnClickListener {
                 EmulationActivity.MENU_ACTION_CHANGE_DISC
             )
             buttonsActionsMap.append(R.id.menu_exit, EmulationActivity.MENU_ACTION_EXIT)
+            buttonsActionsMap.append(
+                R.id.menu_end_watched_battle,
+                EmulationActivity.MENU_ACTION_END_WATCHED_BATTLE
+            )
             buttonsActionsMap.append(R.id.menu_settings, EmulationActivity.MENU_ACTION_SETTINGS)
             buttonsActionsMap.append(R.id.menu_skylanders, EmulationActivity.MENU_ACTION_SKYLANDERS)
             buttonsActionsMap.append(

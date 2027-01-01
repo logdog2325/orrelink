@@ -1,0 +1,55 @@
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Thunder
+- Ice Beam
+- Protect
+
+Lugia @ Choice Band
+Ability: Pressure
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Aeroblast
+- Earthquake
+- Shadow Ball
+- Ancient Power
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 60 HP / 252 Atk / 196 Spe
+Adamant Nature
+- Earthquake
+- Hidden Power [Rock]
+- Swords Dance
+- Endure
+
+Zapdos @ Magnet
+Ability: Pressure
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunder
+- Hidden Power [Ice]
+- Substitute
+- Detect
+
+Ludicolo @ Cheri Berry
+Ability: Swift Swim
+EVs: 120 HP / 252 SpA / 136 Spe
+Modest Nature
+- Hydro Pump
+- Hidden Power [Grass]
+- Fake Out
+- Icy Wind
+
+Ho-Oh @ Leftovers
+Ability: Pressure
+EVs: 4 HP / 220 Atk / 32 Def / 252 Spe
+Jolly Nature
+- Hidden Power [Flying]
+- Sacred Fire
+- Substitute
+- Protect

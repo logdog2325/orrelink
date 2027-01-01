@@ -1,0 +1,56 @@
+Heracross @ Salac Berry
+Ability: Swarm
+EVs: 4 HP / 252 Atk / 252 Spe
+Adamant Nature
+- Megahorn
+- Endure
+- Reversal
+- Earthquake
+
+Salamence @ Apicot Berry
+Ability: Intimidate
+EVs: 116 HP / 252 Atk / 140 Spe
+Naughty Nature
+- Dragon Dance
+- Earthquake
+- Rock Slide
+- Fire Blast
+
+Raikou @ Lum Berry
+Ability: Pressure
+EVs: 248 HP / 8 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Calm Mind
+- Rest
+- Thunderbolt
+- Crunch
+
+Blissey @ Leftovers
+Ability: Natural Cure
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+IVs: 0 Atk
+- Thunderbolt
+- Ice Beam
+- Toxic
+- Soft-Boiled
+
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 252 HP / 252 Atk / 4 Spe
+Adamant Nature
+- Earthquake
+- Explosion
+- Rock Slide
+- Meteor Mash
+
+Suicune @ Chesto Berry
+Ability: Pressure
+EVs: 252 HP / 240 Def / 16 Spe
+Bold Nature
+IVs: 0 Atk
+- Rest
+- Calm Mind
+- Surf
+- Ice Beam

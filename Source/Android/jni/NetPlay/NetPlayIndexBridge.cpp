@@ -72,6 +72,7 @@
 #include "UICommon/XDNetplay/TrainerFaces.h"
 #include "UICommon/XDNetplay/UpdateCheck.h"
 #include "UICommon/XDNetplay/Version.h"
+#include "UICommon/XDNetplay/WatchBattle.h"
 
 #include "jni/AndroidCommon/AndroidCommon.h"
 
@@ -152,7 +153,7 @@ void ClearPracticePorts()
     Config::DeleteKey(Config::LayerType::CurrentRun, Config::GetInfoForSIDevice(port));
 }
 
-// Set by a practice boot, which also dresses the bot as the guest trainer.
+// Set by a practice or watch boot; the former also dresses the bot as the guest trainer.
 std::atomic<bool> s_practice_prepared = false;
 
 // Battle-style helper: takes a practice boot back, for a boot that is not one. Only with no game
@@ -163,6 +164,44 @@ void DropPracticeBoot()
   ClearPracticePorts();
   if (s_practice_prepared.exchange(false))
     XDNetplay::BattleCustomizer::SetGuestModel(std::nullopt);
+}
+
+// Battle-style helper: the boot of a practice or watched battle, armed by `prepare`. Returns ""
+// when it may go ahead, else the reason for the player; nothing is armed then.
+jstring PrepareBotBoot(JNIEnv* env, bool (*prepare)(std::string* error))
+{
+  // The leftover heal goes first here: Prepare reads the player's save for the bot, and
+  // PrepareForStart logs it. It stands down by itself while a game runs.
+  XDNetplay::DisposableSave::HealLeftoverSession();
+
+  std::string error;
+  if (!prepare(&error))
+  {
+    if (Core::IsUninitialized(Core::System::GetInstance()))
+      DropPracticeBoot();
+    return ToJString(env, error.empty() ? "The battle could not be set up." : error);
+  }
+  s_practice_prepared = true;
+
+  // A 1v1 for this boot only, whatever solo is set to (it may be a multi battle): a pad on port 1,
+  // GBAs on ports 2 and 3, no GBA on port 4. The current-run layer is dropped when the game ends,
+  // so the saved ports stay as they are.
+  ClearPracticePorts();
+  const auto& port_1 = Config::GetInfoForSIDevice(0);
+  const auto& port_4 = Config::GetInfoForSIDevice(3);
+  if (Config::Get(port_1) == SerialInterface::SIDEVICE_GC_GBA_XDMULTI)
+    Config::SetCurrent(port_1, SerialInterface::SIDEVICE_GC_CONTROLLER);
+  for (const int channel : {1, 2})
+  {
+    const auto& gba_port = Config::GetInfoForSIDevice(channel);
+    if (Config::Get(gba_port) != SerialInterface::SIDEVICE_GC_GBA_EMULATED)
+      Config::SetCurrent(gba_port, SerialInterface::SIDEVICE_GC_GBA_EMULATED);
+  }
+  if (Config::Get(port_4) == SerialInterface::SIDEVICE_GC_GBA_EMULATED)
+    Config::SetCurrent(port_4, SerialInterface::SIDEVICE_NONE);
+
+  XDNetplay::BattleCustomizer::PrepareForStart(XDNetplay::BattleCustomizer::StartKind::OneVsOne);
+  return ToJString(env, "");
 }
 }  // namespace
 
@@ -477,38 +516,29 @@ JNIEXPORT jstring JNICALL
 Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativePreparePracticeBoot(
     JNIEnv* env, jobject)
 {
-  // The leftover heal goes first here: Prepare reads the player's save for the bot, and
-  // PrepareForStart logs it. It stands down by itself while a game runs.
-  XDNetplay::DisposableSave::HealLeftoverSession();
+  return PrepareBotBoot(env, &XDNetplay::PracticeBattle::Prepare);
+}
 
-  std::string error;
-  if (!XDNetplay::PracticeBattle::Prepare(&error))
-  {
-    if (Core::IsUninitialized(Core::System::GetInstance()))
-      DropPracticeBoot();
-    return ToJString(env, error.empty() ? "The practice battle could not be set up." : error);
-  }
-  s_practice_prepared = true;
+// The same for a watched battle: the bot on both GBAs (UICommon/XDNetplay/WatchBattle.h).
+JNIEXPORT jstring JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativePrepareWatchBoot(
+    JNIEnv* env, jobject)
+{
+  return PrepareBotBoot(env, &XDNetplay::WatchBattle::Prepare);
+}
 
-  // A 1v1 for this boot only, whatever solo is set to (it may be a multi battle): a pad on port 1,
-  // GBAs on ports 2 and 3, no GBA on port 4. The current-run layer is dropped when the game ends,
-  // so the saved ports stay as they are.
-  ClearPracticePorts();
-  const auto& port_1 = Config::GetInfoForSIDevice(0);
-  const auto& port_4 = Config::GetInfoForSIDevice(3);
-  if (Config::Get(port_1) == SerialInterface::SIDEVICE_GC_GBA_XDMULTI)
-    Config::SetCurrent(port_1, SerialInterface::SIDEVICE_GC_CONTROLLER);
-  for (const int channel : {1, 2})
-  {
-    const auto& gba_port = Config::GetInfoForSIDevice(channel);
-    if (Config::Get(gba_port) != SerialInterface::SIDEVICE_GC_GBA_EMULATED)
-      Config::SetCurrent(gba_port, SerialInterface::SIDEVICE_GC_GBA_EMULATED);
-  }
-  if (Config::Get(port_4) == SerialInterface::SIDEVICE_GC_GBA_EMULATED)
-    Config::SetCurrent(port_4, SerialInterface::SIDEVICE_NONE);
+JNIEXPORT jboolean JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsWatching(JNIEnv*,
+                                                                                     jobject)
+{
+  return static_cast<jboolean>(XDNetplay::WatchBattle::IsRunning());
+}
 
-  XDNetplay::BattleCustomizer::PrepareForStart(XDNetplay::BattleCustomizer::StartKind::OneVsOne);
-  return ToJString(env, "");
+JNIEXPORT jboolean JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsBotBattle(JNIEnv*,
+                                                                                      jobject)
+{
+  return static_cast<jboolean>(XDNetplay::PracticeBattle::IsArmed());
 }
 
 // A practice boot that never started (the player backed out of it): the bot and its ports go.
@@ -818,22 +848,43 @@ std::optional<XDNetplay::Gen3Sprites::Image> ReadSprite(int species, bool icon)
 
 extern "C" {
 
-// Five strings a team: name, group, author, source link, Showdown text.
+// The sample teams of the list for a format key value. Five strings a team: name, group, author,
+// source link, Showdown text.
 JNIEXPORT jobjectArray JNICALL
 Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeams(JNIEnv* env,
-                                                                                jobject)
+                                                                                jobject,
+                                                                                jint format)
 {
   std::vector<std::string> flat;
-  for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams())
+  for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams(format))
     flat.insert(flat.end(), {team.name, team.group, team.author, team.source, team.text});
   return SpanToJStringArray(env, std::span<const std::string>(flat));
 }
 
+// The thread of that list, "" when it names none.
 JNIEXPORT jstring JNICALL
 Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeamsThread(JNIEnv* env,
+                                                                                      jobject,
+                                                                                      jint format)
+{
+  return ToJString(env, XDNetplay::SampleTeamsThreadUrl(format));
+}
+
+// The format whose list a format key value shows.
+JNIEXPORT jint JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeamsFormat(JNIEnv*,
+                                                                                      jobject,
+                                                                                      jint format)
+{
+  return XDNetplay::SampleTeamsFormat(format);
+}
+
+// The formats that have a list of their own, in picker order.
+JNIEXPORT jintArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_TeamsBridge_nativeSampleTeamFormats(JNIEnv* env,
                                                                                       jobject)
 {
-  return ToJString(env, XDNetplay::SAMPLE_TEAMS_THREAD_URL);
+  return ToJIntArray(env, XDNetplay::SampleTeamFormats());
 }
 
 // [0] has rules, [1] allowed, [2] reason, then one string a Pokemon with its fields on separate

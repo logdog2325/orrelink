@@ -1,0 +1,58 @@
+Arcanine @ Leftovers
+Ability: Intimidate
+EVs: 216 HP / 116 SpA / 176 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Hidden Power [Grass]
+- Helping Hand
+- Roar
+
+Raikou @ Magnet
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunderbolt
+- Crunch
+- Calm Mind
+- Protect
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 104 HP / 136 Atk / 252 Def / 16 Spe
+Adamant Nature
+- Return
+- Earthquake
+- Hidden Power [Bug]
+- Curse
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 248 HP / 220 SpA / 24 SpD / 16 Spe
+Calm Nature
+IVs: 0 Atk
+- Calm Mind
+- Hydro Pump
+- Ice Beam
+- Rest
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 248 HP / 48 Def / 96 SpA / 116 Spe
+Modest Nature
+IVs: 30 Spe
+- Thunderbolt
+- Hidden Power [Ice]
+- Light Screen
+- Protect
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 248 HP / 216 Def / 4 SpD / 40 Spe
+Bold Nature
+IVs: 0 Atk
+- Toxic
+- Psychic
+- Heal Bell
+- Reflect

@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <tuple>
 #include <utility>
 
 namespace XDNetplay::Bot
@@ -18,7 +20,7 @@ constexpr std::uint32_t FLOOR_TURN = 0x804A1740;
 constexpr std::uint32_t FLOOR_PHASE = 0x804A1742;
 constexpr std::uint32_t FLOOR_ATTACKER = 0x804AF524;
 constexpr std::uint32_t FLOOR_TARGET = 0x804AF528;
-// GBA 1's two positions, then GBA 2's. The bot is GBA 2.
+// GBA 1's two positions, then GBA 2's.
 constexpr std::array<std::uint32_t, 4> POSITIONS{0x804A3324, 0x804A3BB8, 0x804AA214, 0x804AAAA8};
 constexpr std::uint32_t POSITION_MOVE = 0x648, POSITION_STAGES = 0x7B0;
 constexpr std::uint32_t MOVE_ID = 4, MOVE_RESULT = 0x69;
@@ -29,8 +31,9 @@ constexpr std::uint32_t MON_HP = 4, MON_LEVEL = 0x11, MON_STATUS = 0x16, MON_MOV
 // The question XD sends over the link, in words: a header, the side's Pokemon in battle, and what
 // stands on each position.
 constexpr size_t HEADER_WORDS = 9, MON_WORDS = 85, POSITION_WORDS = 6;
-constexpr int OWN = 2;  // the bot's first position
 constexpr int FOREVER = 1 << 20;
+constexpr std::uint8_t FIGHT = 1, SWITCH = 2, GIVE_UP = 3;
+constexpr std::uint8_t NO_TARGET = 0xF7, STRUGGLE_TARGET = 0xFF;
 
 enum MoveId
 {
@@ -57,6 +60,8 @@ enum MoveId
   Aromatherapy = 312,
 };
 constexpr int STRUGGLE = 165;
+// A press and the time until the next one, in milliseconds.
+constexpr std::uint64_t TAP_STEP = 600, TAP_HELD = 150;
 constexpr int NATURAL_CURE = 30, LEVITATE = 26;
 
 template <size_t N>
@@ -72,6 +77,12 @@ std::uint16_t Read16(const ReadByte& read, std::uint32_t address)
 std::uint32_t Read32(const ReadByte& read, std::uint32_t address)
 {
   return std::uint32_t(Read16(read, address)) << 16 | Read16(read, address + 2);
+}
+
+// One of the two half-bytes of a byte, the low one for even numbers.
+int Half(std::uint8_t byte, int index)
+{
+  return (index % 2 ? byte >> 4 : byte) & 0xF;
 }
 
 int PositionOf(std::uint32_t pointer)
@@ -168,7 +179,7 @@ int DexNumber(int species)
 bool IsChoice(const std::uint8_t* word)
 {
   return word[0] < 6 && (word[1] < 4 || word[1] == 0xF7 || word[1] == 0xFF) &&
-         (word[2] == 1 || word[2] == 2) && word[3] == 0;
+         word[2] >= 1 && word[2] <= GIVE_UP && word[3] == 0;
 }
 
 bool IsPick(const std::uint8_t* word, int count)
@@ -178,12 +189,88 @@ bool IsPick(const std::uint8_t* word, int count)
   unsigned seen = 0;
   for (int i = 0; i < 6; ++i)
   {
-    const int pick = (word[i / 2] >> (i % 2 ? 4 : 0)) & 0xF;
+    const int pick = Half(word[i / 2], i);
     if (i >= count ? pick != 0xF : (pick >= 6 || (seen & (1u << pick)) != 0))
       return false;
     seen |= 1u << pick;
   }
   return true;
+}
+
+size_t QuestionSize(std::span<const std::uint8_t> block)
+{
+  // The first word lists the side's Pokemon in battle, one half-byte each, then flags: which of two
+  // positions is asked (0 in singles), and 0x80 for a replacement.
+  if (block.size() < 8 || (block[3] & 0x7C) != 0 || (block[3] & 3) == 3)
+    return 0;
+  size_t party = 0;
+  for (int i = 0; i < 6; ++i)
+    party += Half(block[i / 2], i) != 0xF;
+  const size_t positions = (block[3] & 3) != 0 ? 4 : 2;
+  return party == 0 ? 0 : 4 * (HEADER_WORDS + MON_WORDS * party + POSITION_WORDS * positions);
+}
+
+// Whether this can be a question's first word: everybody in it once, without gaps.
+static bool StartsQuestion(const std::uint8_t* word)
+{
+  if ((word[3] & 0x7C) != 0 || (word[3] & 3) == 3 || Half(word[0], 0) == 0xF)
+    return false;
+  int seen = 0;
+  for (int i = 0; i < 6; ++i)
+  {
+    const int place = Half(word[i / 2], i);
+    if (place == 0xF)
+      seen |= 1 << 6;
+    else if (place > 5 || (seen & (1 << place | 1 << 6)) != 0)
+      return false;
+    else
+      seen |= 1 << place;
+  }
+  return true;
+}
+
+std::optional<Asked> ReadQuestion(std::span<const std::uint8_t> block)
+{
+  const size_t size = QuestionSize(block);
+  if (size == 0 || block.size() < size)
+    return std::nullopt;
+  const auto half = [&](size_t at) { return block[at] | block[at + 1] << 8; };
+  Asked out;
+  out.doubles = (block[3] & 3) != 0;
+  out.slot = out.doubles ? (block[3] & 3) - 1 : 0;
+  out.replacing = (block[3] & 0x80) != 0;
+  out.species = half(16);
+  for (int i = 0; i < 6; ++i)
+  {
+    const int place = Half(block[i / 2], i);
+    if (place != 0xF)
+      out.party.emplace_back().place = place;
+    out.places[i] = Asked::Place(Half(block[4 + i / 2], i) & 3);
+  }
+  if (size_t(out.slot) >= out.party.size())
+    return std::nullopt;
+  for (int i = 0; i < 4; ++i)
+    out.blocked[i] = Half(block[32 + i / 2], i) & 7;
+  out.only_struggle = (block[34] & 1) != 0;
+  out.trapped = (block[35] & 1) != 0;
+  for (size_t i = 0; i < out.party.size(); ++i)
+  {
+    const size_t at = (HEADER_WORDS + MON_WORDS * i) * 4;
+    Asked::Member& member = out.party[i];
+    member.hp = half(at);
+    member.item = half(at + 4);
+    for (size_t m = 0; m < 4; ++m)
+    {
+      member.moves[m] = half(at + 8 + 2 * m);
+      member.pp[m] = block[at + 16 + m];
+    }
+  }
+  for (size_t at = (HEADER_WORDS + MON_WORDS * out.party.size()) * 4; at < size;
+       at += POSITION_WORDS * 4)
+  {
+    out.positions.push_back({half(at + 16), half(at + 20)});
+  }
+  return out;
 }
 
 Mon OwnMon(const TeamMon& mon)
@@ -199,14 +286,17 @@ Mon OwnMon(const TeamMon& mon)
   return out;
 }
 
-Session::Session(std::vector<TeamMon> team, std::vector<int> foes, std::uint32_t seed)
-    : m_team(std::move(team)), m_foes(std::move(foes)), m_seed(seed),
-      m_status(m_team.size(), Healthy)
+Session::Session(std::vector<TeamMon> team, std::vector<int> foes, std::uint32_t seed,
+                 Format format, int gba)
+    : m_team(std::move(team)), m_foes(std::move(foes)), m_seed(seed), m_format(format),
+      m_side(gba == 1 ? 0 : 1), m_status(m_team.size(), Healthy)
 {
 }
 
-std::vector<int> Session::ChooseOrder(std::uint32_t seed) const
+std::vector<int> Session::ChooseOrder(std::uint32_t seed, bool singles) const
 {
+  if (singles && AllSixBattle(m_format))
+    return OrderSingle(seed);
   std::vector<int> order;
   const auto add = [&](int index) {
     if (index >= 0 && index < int(m_team.size()) &&
@@ -215,7 +305,17 @@ std::vector<int> Session::ChooseOrder(std::uint32_t seed) const
       order.push_back(index);
     }
   };
-  if (m_team.size() >= 4)
+  if (AllSixBattle(m_format))
+  {
+    // Nothing of the other team is shown before such a battle, so nothing of it is used.
+    State state;
+    state.format = m_format;
+    for (size_t i = 0; i < m_team.size() && i < 6; ++i)
+      state.sides[0].mons[i] = OwnMon(m_team[i]);
+    for (const int pick : Bot::ChooseOrder(state, seed))
+      add(pick);
+  }
+  else if (m_team.size() >= 4)
   {
     State state;
     for (size_t i = 0; i < m_team.size() && i < 6; ++i)
@@ -234,6 +334,69 @@ std::vector<int> Session::ChooseOrder(std::uint32_t seed) const
   return order;
 }
 
+// The GBA shows a list of the team: A opens a small menu, A again enters the Pokemon there, and the
+// GBA reports it. START goes to OK. The bot's own order goes in place of whatever was entered, so
+// the fewest that XD takes will do.
+Key Session::TapPick(std::uint64_t waited) const
+{
+  auto step = size_t(waited / TAP_STEP);
+  if (m_picked >= m_pick_least)
+  {
+    constexpr std::array<Key, 12> DONE{Key::Start, Key::A,    Key::None, Key::Start,
+                                       Key::A,     Key::None, Key::Start, Key::A,
+                                       Key::None,  Key::None, Key::None, Key::B};
+    return DONE[step % DONE.size()];
+  }
+  // The list takes a moment to appear.
+  if (m_reports == 0)
+  {
+    if (step < 3)
+      return Key::None;
+    step -= 3;
+  }
+  // No report: a press got lost. B closes the menu, or takes a Pokemon back, which is reported.
+  constexpr std::array<Key, 6> NEXT{Key::Down, Key::A, Key::A, Key::None, Key::None, Key::B};
+  const size_t round = step / NEXT.size();
+  // Down goes on from one that is in, and now and then from wherever else the cursor has ended up.
+  const bool stay = round == 0 ? m_reports == 0 || (m_taken_back && m_reports % 2) : round == 1;
+  if (step % NEXT.size() == 0 && stay)
+    return Key::None;
+  return NEXT[step % NEXT.size()];
+}
+
+// Sends in the first that can come. The list has the order of the battle and opens on its first,
+// who may well have fainted. Start does nothing here.
+Key Session::TapReplacement(size_t step) const
+{
+  constexpr size_t APPEARS = 4;
+  const auto& places = m_question.asked.places;
+  const auto bench = std::find(places.begin(), places.end(), Asked::Place::Bench);
+  const size_t downs = bench == places.end() ? 0 : size_t(bench - places.begin());
+  if (step < APPEARS)
+    return Key::None;
+  step -= APPEARS;
+  if (step < downs)
+    return Key::Down;
+  step -= downs;
+  // Not sent yet: a press got lost. Close what is open and try one after the other.
+  constexpr std::array<Key, 6> NEXT{Key::A, Key::A, Key::None, Key::None, Key::B, Key::Down};
+  return NEXT[step % NEXT.size()];
+}
+
+int Session::FirstUsableMove() const
+{
+  const Asked& asked = m_question.asked;
+  if (asked.only_struggle || asked.slot < 0 || size_t(asked.slot) >= asked.party.size())
+    return -1;
+  const Asked::Member& member = asked.party[asked.slot];
+  for (int i = 0; i < 4; ++i)
+  {
+    if (member.moves[i] != 0 && member.pp[i] > 0 && asked.blocked[i] == 0)
+      return i;
+  }
+  return -1;
+}
+
 Key Session::Tap(std::uint64_t milliseconds)
 {
   if (m_tapped_wait != m_waits)
@@ -242,27 +405,40 @@ Key Session::Tap(std::uint64_t milliseconds)
     m_tap_since = milliseconds;
   }
   const std::uint64_t waited = milliseconds - m_tap_since;
-  constexpr std::uint64_t STEP = 600, HELD = 150;
-  const auto step = size_t(waited / STEP);
-  if (waited % STEP >= HELD)
+  const auto step = size_t(waited / TAP_STEP);
+  if (waited % TAP_STEP >= TAP_HELD)
     return Key::None;
 
   if (m_picking > 0)
-  {
-    // A list of the team: A opens a small menu, A again picks the Pokemon there, and the GBA reports
-    // it. After the last one the cursor goes to OK by itself. When no report comes, a press got
-    // lost, and B leads back to the list (or takes back a pick, which is reported as well).
-    if (m_picked >= m_picking)
-      return step % 12 == 11 ? Key::B : Key::A;
-    if (m_reports == 0 && waited < 1500)
-      return Key::None;
-    constexpr std::array<Key, 6> NEXT{Key::Down, Key::A, Key::A, Key::None, Key::None, Key::B};
-    return NEXT[(m_reports == 0 ? step + 1 : step) % NEXT.size()];
-  }
+    return TapPick(waited);
+  if (m_asked && m_question.asked.replacing)
+    return TapReplacement(step);
   // In battle A takes the first move at the first target, which is enough: the bot's own choice
   // goes in its place. When that leads nowhere (a move that cannot be used), back out and try the
   // next entry. With nothing asked there is nothing to back out of, and B would leave XD's menus.
   constexpr size_t PATIENCE = 7;
+  // XD also waits for START on GBA 1 before it asks for the teams.
+  if (!m_asked && m_side == 0 && m_turn == 0 && step % 3 == 2)
+    return Key::Start;
+  // The GBA refuses a first move that cannot be used (a Choice Band, Encore, Taunt), and backing out
+  // with B sends XD back to the other position, forever. So this goes to one that can be used. Three
+  // presses of A a round: with a refusal open they alternate between closing it and choosing.
+  constexpr size_t APPEARS = 4, ROUND = 7, GO_TO = APPEARS + 4 * ROUND;
+  const int usable = m_asked ? FirstUsableMove() : -1;
+  const size_t since = step % (GO_TO + 2 * 8);
+  if (usable > 0 && since < GO_TO)
+  {
+    if (since < APPEARS)
+      return Key::None;
+    const std::array<Key, ROUND> round{Key::A,
+                                       Key::Up,
+                                       Key::Left,
+                                       (usable & 1) != 0 ? Key::Right : Key::None,
+                                       (usable & 2) != 0 ? Key::Down : Key::None,
+                                       Key::A,
+                                       Key::A};
+    return round[(since - APPEARS) % ROUND];
+  }
   if (!m_asked || step < PATIENCE)
     return Key::A;
   constexpr std::array<Key, 4> AWAY{Key::Down, Key::Right, Key::Up, Key::Left};
@@ -285,7 +461,7 @@ Key Session::Tap(std::uint64_t milliseconds)
 void Session::Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read)
 {
   Position& place = m_positions[position];
-  if (position >= OWN)
+  if (IsOwn(position))
   {
     for (size_t i = 0; i < m_team.size(); ++i)
     {
@@ -368,7 +544,7 @@ void Session::Settle()
     return;
   case HealBell:
   case Aromatherapy:
-    if (last.actor >= OWN)
+    if (IsOwn(last.actor))
     {
       std::ranges::fill(m_status, Healthy);
     }
@@ -430,11 +606,16 @@ void Session::Settle()
   }
 }
 
+bool Session::EndsBattle(const ReadByte& read) const
+{
+  return (m_turn != 0 || !m_seen.empty()) && Read16(read, FLOOR_PHASE) == 0;
+}
+
 void Session::Field(const ReadByte& read)
 {
   if (Read16(read, FLOOR_PHASE) == 0)
   {
-    if (m_turn == 0 && m_seen.empty())
+    if (!EndsBattle(read))
       return;
     // The battle is over; a rematch starts afresh.
     m_turn = 0;
@@ -447,8 +628,15 @@ void Session::Field(const ReadByte& read)
     m_weather_until = -1;
     m_plan.reset();
     m_plan_turn = -1;
-    m_sent_switch = -1;
+    m_thought.reset();
     m_last_question.clear();
+    // Nobody waits for an answer any more, as after the other side gave up.
+    m_question = {};
+    m_asked = false;
+    // Nor does the rest of a question come that was still on its way.
+    m_in_block = false;
+    m_block.clear();
+    ++m_waits;
     return;
   }
 
@@ -481,7 +669,7 @@ void Session::Field(const ReadByte& read)
     const int hp = Read16(read, data + MON_HP);
     const Status status = StatusOf(read(data + MON_STATUS));
     Seen* seen = nullptr;
-    if (i >= OWN)
+    if (IsOwn(i))
     {
       for (size_t k = 0; k < m_team.size(); ++k)
       {
@@ -525,20 +713,36 @@ void Session::Field(const ReadByte& read)
   }
 }
 
+void Session::StartBlock()
+{
+  m_picking = 0;
+  m_asked = true;
+  ++m_waits;
+  m_block.clear();
+  m_in_block = true;
+  m_question.open = false;
+}
+
 bool Session::Word(const std::uint8_t* word, const ReadByte& read)
 {
   const std::uint32_t value = std::uint32_t(word[0]) << 24 | std::uint32_t(word[1]) << 16 |
                               std::uint32_t(word[2]) << 8 | word[3];
-  if (value == 0x47585845 || value == 0x000000AA || value == 0x00000011)
+  // Within a question these are its contents.
+  if (!m_in_block && (value == 0x47585845 || value == 0x000000AA || value == 0x00000011))
     return false;
   if (m_pick_next)
   {
-    // [fewest, most, ...] Pokemon to bring.
+    // [most, fewest, 0, 1 = single or 2 = double battle] Pokemon to bring.
     m_pick_next = false;
-    if (word[1] >= 1 && word[1] <= 6 && word[1] <= m_team.size())
+    const int team = int(std::min<size_t>(m_team.size(), 6));
+    if (word[1] >= 1 && word[1] <= word[0] && word[0] <= 6 && word[1] <= team)
     {
-      m_picking = word[1];
+      m_picking = std::min<int>(word[0], team);
+      m_pick_least = word[1];
+      m_pick_most = word[0];
+      m_pick_singles = word[3] == 1;
       m_picked = m_reports = 0;
+      m_taken_back = false;
       ++m_waits;
     }
     return false;
@@ -548,94 +752,135 @@ bool Session::Word(const std::uint8_t* word, const ReadByte& read)
     m_pick_next = true;
     return false;
   }
-  if (value == 0x00000066)
+  if (!m_in_block)
   {
-    m_picking = 0;
-    m_asked = true;
-    ++m_waits;
-    m_block.clear();
-    m_in_block = true;
-    m_question.open = false;
+    if (value == 0x00000066)
+      StartBlock();
     return false;
   }
-  if (!m_in_block)
-    return false;
   m_block.insert(m_block.end(), word, word + 4);
+  // A new question in the middle of one: the old one was cut off.
+  constexpr std::array<std::uint8_t, 4> START{0, 0, 0, 0x66};
+  if (m_block.size() >= 8 && std::equal(START.begin(), START.end(), m_block.end() - 8) &&
+      StartsQuestion(word))
+  {
+    StartBlock();
+    m_block.assign(word, word + 4);
+  }
 
-  // The first word lists the side's Pokemon in battle, one half-byte each.
-  size_t party = 0;
-  for (int i = 0; i < 6; ++i)
-    party += ((m_block[i / 2] >> (i % 2 ? 0 : 4)) & 0xF) != 0xF;
-  const bool doubles = (m_block[3] & 3) != 0;
-  const size_t words =
-      HEADER_WORDS + MON_WORDS * party + POSITION_WORDS * (doubles ? size_t(4) : size_t(2));
-  if (party == 0 || (m_block[3] & 0x7C) != 0 || (m_block[3] & 3) == 3)
+  if (m_block.size() < 8)
+    return false;
+  const size_t size = QuestionSize(m_block);
+  if (size == 0)
   {
     m_in_block = false;
     return false;
   }
-  if (m_block.size() < words * 4)
+  if (m_block.size() < size)
     return false;
   m_in_block = false;
   Settle();
   return Ask(read);
 }
 
+// Which of the team each of the party is, or nothing when one is none of them (after Transform).
+// The place in the save says it. Should that not fit, the moves do, with the species and the item
+// to tell two with the same moves apart. Nobody is taken twice.
+std::vector<int> Session::FindMembers(const Asked& asked) const
+{
+  std::vector<int> out(asked.party.size(), -1);
+  std::vector<bool> taken(m_team.size(), false);
+  const auto fits = [&](size_t i, int index) {
+    return index >= 0 && index < int(m_team.size()) && !taken[index] &&
+           m_team[index].moves == asked.party[i].moves &&
+           (i != size_t(asked.slot) || m_team[index].species == asked.species);
+  };
+  const auto take = [&](size_t i, int index) {
+    out[i] = index;
+    taken[index] = true;
+  };
+  for (size_t i = 0; i < out.size(); ++i)
+  {
+    if (fits(i, asked.party[i].place))
+      take(i, asked.party[i].place);
+  }
+  // The one that is asked about first: its species is known.
+  for (const bool is_asked : {true, false})
+  {
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+      if (out[i] >= 0 || (i == size_t(asked.slot)) != is_asked)
+        continue;
+      int best = -1;
+      for (int k = 0; k < int(m_team.size()); ++k)
+      {
+        if (fits(i, k) && (best < 0 || (m_team[best].item != asked.party[i].item &&
+                                        m_team[k].item == asked.party[i].item)))
+        {
+          best = k;
+        }
+      }
+      if (best < 0)
+        return {};
+      take(i, best);
+    }
+  }
+  return out;
+}
+
 // A complete question is in m_block: takes down all there is to know for the answer.
 bool Session::Ask(const ReadByte& read)
 {
-  const auto half = [&](size_t at) { return m_block[at] | m_block[at + 1] << 8; };
   Question& q = m_question;
   q = {};
-  q.turn = m_turn;
-  q.doubles = (m_block[3] & 3) != 0;
-  q.slot = q.doubles ? (m_block[3] & 3) - 1 : 0;
-  q.switching = (m_block[3] & 0x80) != 0;
-  size_t party = 0;
-  for (int i = 0; i < 6; ++i)
-    party += ((m_block[i / 2] >> (i % 2 ? 0 : 4)) & 0xF) != 0xF;
-  if (party > 6 || size_t(q.slot) >= party || m_turn < 0)
+  std::optional<Asked> asked = ReadQuestion(m_block);
+  if (!asked || m_turn < 0)
     return false;
+  q.asked = std::move(*asked);
+  q.state.format = m_format;
+  q.turn = m_turn;
+  const size_t party = q.asked.party.size();
 
   // The same question again: XD did not take the bot's answer, so the GBA's own stands.
   std::vector<std::uint8_t> key{m_block[0], m_block[1], m_block[2], m_block[3],
                                 std::uint8_t(m_turn), std::uint8_t(m_turn >> 8)};
-  Side& own = q.state.sides[0];
-  Side& foe = q.state.sides[1];
   for (size_t i = 0; i < party; ++i)
   {
     const size_t at = (HEADER_WORDS + MON_WORDS * i) * 4;
     key.insert(key.end(), {m_block[at], m_block[at + 1]});
     key.insert(key.end(), m_block.begin() + at + 8, m_block.begin() + at + 20);
-    std::array<int, 4> moves{};
-    for (size_t m = 0; m < 4; ++m)
-      moves[m] = half(at + 8 + 2 * m);
-    const auto member = std::ranges::find(m_team, moves, &TeamMon::moves);
-    if (member == m_team.end())
-      return false;  // transformed, or not the team it was given
-    Mon& mon = own.mons[i];
-    mon = OwnMon(*member);
-    mon.hp = float(half(at));
-    std::tie(mon.item, mon.item_type) = ItemOf(half(at + 4));
-    mon.status = m_status[size_t(member - m_team.begin())];
-    for (size_t m = 0; m < 4; ++m)
-      mon.moves[m].usable = moves[m] != 0 && m_block[at + 16 + m] > 0;
-    if (i == size_t(q.slot) && half(16) != member->species)
-      return false;
   }
+  q.members = FindMembers(q.asked);
+  if (q.members.empty())
+    return false;
   if (key == m_last_question)
     return false;
   m_last_question = std::move(key);
+
+  Side& own = q.state.sides[0];
+  Side& foe = q.state.sides[1];
+  for (size_t i = 0; i < party; ++i)
+  {
+    const Asked::Member& member = q.asked.party[i];
+    Mon& mon = own.mons[i];
+    mon = OwnMon(m_team[q.members[i]]);
+    mon.hp = float(member.hp);
+    std::tie(mon.item, mon.item_type) = ItemOf(member.item);
+    mon.status = m_status[q.members[i]];
+    for (size_t m = 0; m < 4; ++m)
+      mon.moves[m].usable = member.moves[m] != 0 && member.pp[m] > 0;
+  }
 
   // Foes: only what has come out so far, and only the moves it has shown.
   for (size_t i = 0; i < m_seen.size() && i < foe.mons.size(); ++i)
   {
     Seen& seen = m_seen[i];
-    for (size_t position = 0; position < (q.doubles ? 2u : 1u); ++position)
+    const size_t each = q.asked.doubles ? 2 : 1;
+    for (size_t position = 0; position < each; ++position)
     {
-      const size_t at = (HEADER_WORDS + MON_WORDS * party + POSITION_WORDS * position) * 4;
-      if (half(at + 16) == seen.species && half(at + 20) >= seen.hp)
-        seen.max_hp = std::max(1, half(at + 20));
+      const Asked::Position& place = q.asked.positions[(1 - m_side) * each + position];
+      if (place.species == seen.species && float(place.max_hp) >= seen.hp)
+        seen.max_hp = std::max(1, place.max_hp);
     }
     Mon& mon = foe.mons[i];
     mon.species = DexNumber(seen.species);
@@ -647,14 +892,16 @@ bool Session::Ask(const ReadByte& read)
     mon.status = seen.status;
     for (size_t m = 0; m < seen.moves.size() && m < 4; ++m)
       mon.moves[m] = {seen.moves[m], 0, true};
-    FillUnknown(&mon, seen.level);
+    FillUnknown(&mon, seen.level, m_format);
   }
-  foe.unseen = std::max(0, int(party) - int(m_seen.size()));
+  // Where all six battle the other team may be smaller or larger than the bot's own.
+  const size_t foes = AllSixBattle(m_format) && !m_foes.empty() ? m_foes.size() : party;
+  foe.unseen = std::max(0, int(std::min<size_t>(foes, 6)) - int(m_seen.size()));
 
   q.state.weather = m_turn < m_weather_until ? m_weather : Weather::None;
   for (int side = 0; side < 2; ++side)
   {
-    const SideEffects& effects = m_sides[side == 0 ? 1 : 0];
+    const SideEffects& effects = m_sides[side == 0 ? m_side : 1 - m_side];
     Side& out = q.state.sides[side];
     out.reflect = m_turn < effects.reflect_until;
     out.light_screen = m_turn < effects.light_screen_until;
@@ -663,17 +910,18 @@ bool Session::Ask(const ReadByte& read)
 
   for (int i = 0; i < 4; ++i)
   {
-    if (!q.doubles && i % 2 == 1)
+    if (!q.asked.doubles && i % 2 == 1)
       continue;
     Position& place = m_positions[i];
-    Side& side = i >= OWN ? own : foe;
-    int index = i - OWN;
-    if (i < OWN)
+    const bool is_own = IsOwn(i);
+    Side& side = is_own ? own : foe;
+    int index = i % 2;
+    if (!is_own)
     {
       const auto it = std::ranges::find(m_seen, place.species, &Seen::species);
       index = it == m_seen.end() ? -1 : int(it - m_seen.begin());
     }
-    if (index < 0 || index >= 6 || (i >= OWN && size_t(index) >= party))
+    if (index < 0 || index >= 6 || (is_own && size_t(index) >= party))
       continue;
     Mon& mon = side.mons[index];
     if (mon.species == 0 || mon.hp <= 0)
@@ -684,7 +932,7 @@ bool Session::Ask(const ReadByte& read)
       const int stage = read(POSITIONS[i] + POSITION_STAGES + s);
       mon.boosts[s] = stage <= 12 ? stage - 6 : 0;
     }
-    if (place.first_turn < 0 && !q.switching)
+    if (place.first_turn < 0 && !q.asked.replacing)
       place.first_turn = m_turn;
     mon.just_in = place.first_turn < 0 || place.first_turn == m_turn;
     mon.protected_last = place.protect_turn >= 0 && place.protect_turn == m_turn - 1;
@@ -695,18 +943,33 @@ bool Session::Ask(const ReadByte& read)
     mon.perish = place.perish_turn >= 0 ? std::max(1, place.perish_turn + 4 - m_turn) : 0;
     mon.trapped = place.cannot_leave || m_turn <= place.held_until;
 
-    for (MoveSlot& slot : mon.moves)
+    // For the one that is asked about XD says what can be chosen.
+    const bool told = is_own && i % 2 == q.asked.slot && !q.asked.replacing;
+    for (size_t m = 0; m < mon.moves.size(); ++m)
     {
+      MoveSlot& slot = mon.moves[m];
       const int id = slot.id;
-      const bool locked = i >= OWN && mon.item == Item::ChoiceBand && place.last_move != 0 &&
-                          place.last_move != STRUGGLE && place.last_move != id;
+      const bool locked = !told && is_own && mon.item == Item::ChoiceBand &&
+                          place.last_move != 0 && place.last_move != STRUGGLE &&
+                          place.last_move != id;
       const bool encored = m_turn < place.encore_until && place.encore_move != 0 &&
                            place.encore_move != id;
       const bool disabled = m_turn < place.disable_until && place.disable_move == id;
       const bool taunted = m_turn < place.taunt_until && !IsAttack(id);
       const bool repeats = place.tormented && place.last_move == id;
-      if (locked || encored || disabled || taunted || repeats)
+      const bool blocked = told && q.asked.blocked[m] != 0;
+      if (blocked || locked || encored || disabled || taunted || repeats)
         slot.usable = false;
+    }
+    if (told)
+    {
+      mon.trapped = mon.trapped || q.asked.trapped;
+      // All that was worked out above leaves nothing, and XD does not say so: XD is right.
+      if (!q.asked.only_struggle && std::ranges::none_of(mon.moves, &MoveSlot::usable))
+      {
+        for (size_t m = 0; m < mon.moves.size(); ++m)
+          mon.moves[m].usable = mon.moves[m].id != 0 && q.asked.blocked[m] == 0;
+      }
     }
   }
 
@@ -738,15 +1001,31 @@ bool Session::Ask(const ReadByte& read)
   }
 
   // A replacement is for whoever has fallen, or for the one passing its place on.
-  if (q.switching)
+  if (q.asked.replacing)
   {
-    for (size_t i = 0; i < (q.doubles ? 2u : 1u); ++i)
-      q.needed[i] = int(i) == q.slot || own.active[i] < 0;
+    for (size_t i = 0; i < (q.asked.doubles ? 2u : 1u); ++i)
+      q.needed[i] = int(i) == q.asked.slot || own.active[i] < 0;
   }
   m_seed = m_seed * 1664525 + 1013904223;
   q.seed = m_seed;
   q.open = true;
   return true;
+}
+
+// Stands in for the engine of single battles: the one for doubles, with nobody beside.
+Action Session::ChooseSingle(const Question& question, std::vector<Line>* weighed) const
+{
+  return question.asked.replacing ?
+             ChooseSwitches(question.state, {true, false}, question.seed, weighed)[0] :
+             ChooseMoves(question.state, question.seed, weighed)[0];
+}
+
+// Stands in as well: the team as it is.
+std::vector<int> Session::OrderSingle(std::uint32_t) const
+{
+  std::vector<int> order(m_team.size());
+  std::iota(order.begin(), order.end(), 0);
+  return order;
 }
 
 void Session::Think()
@@ -755,15 +1034,97 @@ void Session::Think()
   if (!q.open)
     return;
   // The second position's half of a plan made for both.
-  if (m_plan && q.slot == 1 && m_plan_turn == q.turn && m_plan_switching == q.switching)
+  if (m_plan && q.asked.slot == 1 && m_plan_turn == q.turn &&
+      m_plan_switching == q.asked.replacing)
   {
     const Action& own = (*m_plan)[1];
     if (own.kind != Action::Kind::Pass)
       return;
   }
-  m_plan = q.switching ? ChooseSwitches(q.state, q.needed, q.seed) : ChooseMoves(q.state, q.seed);
+  std::vector<Line> lines;
+  std::vector<Line>* const weighed = m_keeps_thoughts ? &lines : nullptr;
+  if (!q.asked.doubles)
+    m_plan = Actions{ChooseSingle(q, weighed)};
+  else if (q.asked.replacing)
+    m_plan = ChooseSwitches(q.state, q.needed, q.seed, weighed);
+  else
+    m_plan = ChooseMoves(q.state, q.seed, weighed);
+  if (weighed)
+  {
+    std::ranges::stable_sort(lines, std::ranges::greater{}, &Line::score);
+    m_thought = Thought{q.state, q.turn, q.asked.replacing, std::move(lines), *m_plan};
+  }
   m_plan_turn = q.turn;
-  m_plan_switching = q.switching;
+  m_plan_switching = q.asked.replacing;
+}
+
+// Puts the plan's choice in the place of the GBA's.
+bool Session::Replace(std::uint8_t* word) const
+{
+  const Question& q = m_question;
+  if (!m_plan || m_plan_turn != q.turn || m_plan_switching != q.asked.replacing)
+    return false;
+  const Action& action = (*m_plan)[q.asked.slot];
+  const Side& own = q.state.sides[0];
+  if (action.kind == Action::Kind::Switch)
+  {
+    const int first_bench = q.asked.doubles ? 2 : 1;
+    if (action.to < first_bench || action.to >= 6 || own.mons[action.to].hp <= 0 ||
+        q.asked.places[action.to] == Asked::Place::ComingIn)
+    {
+      return false;
+    }
+    word[0] = std::uint8_t(action.to);
+    word[1] = 0;
+    word[2] = SWITCH;
+    return true;
+  }
+  if (action.kind != Action::Kind::Move || q.asked.replacing || own.active[q.asked.slot] < 0)
+    return false;
+  const MoveSlot& move = own.mons[own.active[q.asked.slot]].moves[action.move];
+  if (!move.usable)
+    return false;
+  word[0] = std::uint8_t(action.move);
+  word[1] = q.asked.doubles && TakesTarget(move.id) ?
+                std::uint8_t((1 - m_side) * 2 + action.target) :
+                NO_TARGET;
+  word[2] = FIGHT;
+  return true;
+}
+
+// Anything that XD takes, for when the GBA gave up and there is no plan.
+void Session::GiveLegal(std::uint8_t* word) const
+{
+  const Asked& asked = m_question.asked;
+  if (asked.replacing)
+  {
+    for (size_t i = asked.doubles ? 2 : 1; i < asked.party.size(); ++i)
+    {
+      if (asked.party[i].hp > 0 && asked.places[i] == Asked::Place::Bench)
+      {
+        word[0] = std::uint8_t(i);
+        word[1] = 0;
+        word[2] = SWITCH;
+        return;
+      }
+    }
+    return;
+  }
+  if (size_t(asked.slot) >= asked.party.size())
+    return;
+  const Asked::Member& member = asked.party[asked.slot];
+  word[0] = 0;
+  word[1] = STRUGGLE_TARGET;
+  word[2] = FIGHT;
+  for (size_t i = 0; i < 4 && !asked.only_struggle; ++i)
+  {
+    if (member.moves[i] == 0 || member.pp[i] == 0 || asked.blocked[i] != 0)
+      continue;
+    word[0] = std::uint8_t(i);
+    word[1] = asked.doubles && TakesTarget(member.moves[i]) ? std::uint8_t((1 - m_side) * 2) :
+                                                              NO_TARGET;
+    return;
+  }
 }
 
 bool Session::Answer(std::uint8_t* word)
@@ -772,13 +1133,18 @@ bool Session::Answer(std::uint8_t* word)
   {
     if ((word[0] | word[1] | word[2]) == 0 && (word[3] == 0x01 || word[3] == 0xFF))
     {
-      m_picked += word[3] == 0x01 ? 1 : -1;
+      m_taken_back = word[3] != 0x01;
+      m_picked += m_taken_back ? -1 : 1;
       ++m_reports;
       ++m_waits;
     }
-    if (!IsPick(word, m_picking))
+    bool is_pick = false;
+    for (int count = m_pick_least; count <= m_pick_most; ++count)
+      is_pick = is_pick || IsPick(word, count);
+    if (!is_pick)
       return false;
-    const std::vector<int> order = ChooseOrder(m_seed + 7919u * std::uint32_t(m_picks_made++));
+    const std::vector<int> order =
+        ChooseOrder(m_seed + 7919u * std::uint32_t(m_picks_made++), m_pick_singles);
     word[0] = word[1] = word[2] = 0xFF;
     for (int i = 0; i < m_picking; ++i)
     {
@@ -797,45 +1163,13 @@ bool Session::Answer(std::uint8_t* word)
     ++m_waits;
   }
   Question& q = m_question;
-  if (!q.open)
-    return false;
-  q.open = false;
-  if (q.slot == 0)
-    m_sent_switch = -1;
-
-  const auto replace = [&] {
-    if (!m_plan || m_plan_turn != q.turn || m_plan_switching != q.switching)
-      return false;
-    const Action& action = (*m_plan)[q.slot];
-    const Side& own = q.state.sides[0];
-    if (action.kind == Action::Kind::Switch)
-    {
-      const int first_bench = q.doubles ? 2 : 1;
-      if (action.to < first_bench || action.to >= 6 || own.mons[action.to].hp <= 0 ||
-          action.to == m_sent_switch)
-      {
-        return false;
-      }
-      word[0] = std::uint8_t(action.to);
-      word[1] = 0;
-      word[2] = 2;
-      return true;
-    }
-    if (action.kind != Action::Kind::Move || q.switching || own.active[q.slot] < 0)
-      return false;
-    const MoveSlot& move = own.mons[own.active[q.slot]].moves[action.move];
-    if (!move.usable)
-      return false;
-    word[0] = std::uint8_t(action.move);
-    word[1] = q.doubles && TakesTarget(move.id) ? std::uint8_t(action.target) : 0xF7;
-    word[2] = 1;
-    return true;
-  };
-  const bool replaced = replace();
+  bool replaced = std::exchange(q.open, false) && Replace(word);
+  if (!replaced && word[2] == GIVE_UP)
+  {
+    GiveLegal(word);
+    replaced = word[2] != GIVE_UP;
+  }
   ++(replaced ? m_answered : m_left_to_gba);
-  // What the other position must not pick as well, whoever chose it.
-  if (q.slot == 0 && word[2] == 2)
-    m_sent_switch = word[0];
   return replaced;
 }
 }  // namespace XDNetplay::Bot

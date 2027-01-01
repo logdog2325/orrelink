@@ -1,0 +1,55 @@
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 252 HP / 252 Atk / 4 Def
+Adamant Nature
+- Double-Edge
+- Shadow Ball
+- Brick Break
+- Protect
+
+Starmie @ Mystic Water
+Ability: Natural Cure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Reflect
+- Protect
+
+Marowak @ Thick Club
+Ability: Lightning Rod
+EVs: 196 HP / 252 Atk / 60 Spe
+Adamant Nature
+- Earthquake
+- Rock Slide
+- Hidden Power [Bug]
+- Protect
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 28 Def / 228 Spe
+Bold Nature
+IVs: 0 Atk
+- Surf
+- Ice Beam
+- Calm Mind
+- Protect
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Double-Edge
+- Return
+- Earthquake
+- Hidden Power [Bug]
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+- Thunderbolt
+- Hidden Power [Grass]
+- Drill Peck
+- Protect

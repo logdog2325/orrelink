@@ -136,6 +136,13 @@
         android:layout_height="wrap_content" />
 
     <Button
+        android:id="@+id/menu_end_watched_battle"
+        style="@style/InGameMenuOption"
+        android:layout_marginTop="@dimen/spacing_large"
+        android:text="@string/xd_end_watched_battle"
+        android:visibility="gone" />
+
+    <Button
         android:id="@+id/menu_exit"
         style="@style/InGameMenuOption"
         android:layout_marginTop="@dimen/spacing_large"

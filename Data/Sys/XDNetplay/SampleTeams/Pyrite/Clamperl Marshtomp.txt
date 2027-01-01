@@ -1,0 +1,62 @@
+Voltorb @ Magnet
+Ability: Soundproof
+Level: 50
+EVs: 172 HP / 84 SpA / 252 Spe
+Hasty Nature
+- Thunder
+- Explosion
+- Rain Dance
+- Protect
+
+Clamperl @ Deep Sea Tooth
+Ability: Shell Armor
+Level: 50
+EVs: 252 HP / 252 SpA / 4 Spe
+Modest Nature
+IVs: 0 Atk
+- Waterfall
+- Surf
+- Confuse Ray
+- Protect
+
+Omanyte @ Petaya Berry
+Ability: Swift Swim
+Level: 50
+EVs: 4 HP / 252 SpA / 252 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Surf
+- Rain Dance
+- Protect
+
+Lombre @ Bright Powder
+Ability: Swift Swim
+Level: 50
+EVs: 124 HP / 4 Def / 236 SpA / 12 SpD / 132 Spe
+Modest Nature
+- Fake Out
+- Hydro Pump
+- Surf
+- Protect
+
+Horsea @ Mystic Water
+Ability: Swift Swim
+Level: 50
+EVs: 4 HP / 252 SpA / 252 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Surf
+- Rain Dance
+- Protect
+
+Marshtomp @ Leftovers
+Ability: Torrent
+Level: 50
+EVs: 252 HP / 84 Atk / 128 SpA / 44 SpD
+Quiet Nature
+- Hydro Pump
+- Earthquake
+- Icy Wind
+- Protect

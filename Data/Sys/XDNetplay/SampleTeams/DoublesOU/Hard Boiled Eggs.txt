@@ -1,0 +1,58 @@
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 164 HP / 92 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Light Screen
+- Protect
+
+Arcanine @ Charcoal
+Ability: Intimidate
+EVs: 68 HP / 252 SpA / 188 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Fire Blast
+- Hidden Power [Ice]
+- Sunny Day
+- Protect
+
+Salamence @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Adamant Nature
+- Double-Edge
+- Earthquake
+- Hidden Power [Flying]
+- Brick Break
+
+Exeggutor @ Lum Berry
+Ability: Chlorophyll
+EVs: 44 HP / 252 SpA / 212 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Solar Beam
+- Hidden Power [Fire]
+- Sleep Powder
+- Protect
+
+Blissey (F) @ Leftovers
+Ability: Natural Cure
+EVs: 240 HP / 252 Def / 16 SpD
+Calm Nature
+IVs: 0 Atk
+- Seismic Toss
+- Toxic
+- Sunny Day
+- Soft-Boiled
+
+Jirachi @ Leftovers
+Ability: Serene Grace
+EVs: 236 HP / 28 Def / 136 SpA / 108 Spe
+Modest Nature
+IVs: 0 Atk
+- Psychic
+- Fire Punch
+- Calm Mind
+- Protect

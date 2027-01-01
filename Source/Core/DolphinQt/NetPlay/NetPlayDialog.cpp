@@ -3,6 +3,7 @@
 
 #include "DolphinQt/NetPlay/NetPlayDialog.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -29,6 +30,7 @@
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTextBrowser>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -782,11 +784,24 @@ QString NetPlayDialog::WatchOnlyToolTip(bool multi, bool host_watching)
 // Item data of a sample team in the saved-teams list: its name.
 static constexpr int SAMPLE_TEAM_ROLE = Qt::UserRole + 1;
 
+// The format whose sample teams the room's team pickers list: the room's own, which for a
+// joiner is the host's pick and not the local setting. The local one until the room's is known.
+static int SampleTeamsRoomFormat()
+{
+  int format = Config::Get(Config::MAIN_XD_FORMAT);
+  if (const auto server = Settings::Instance().GetNetPlayServer())
+    format = server->GetXdRoomFormat();
+  else if (const auto client = Settings::Instance().GetNetPlayClient())
+    format = client->GetXdRoomFormat().value_or(format);
+  return XDNetplay::SampleTeamsFormat(format);
+}
+
 QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* team_edit)
 {
   auto* row = new QHBoxLayout;
   auto* combo = new QComboBox(dialog);
-  combo->setToolTip(tr("Your saved teams, then the sample teams. Picking one only fills the box."));
+  combo->setToolTip(
+      tr("Your saved teams, then the format's sample teams. Picking one only fills the box."));
   auto* save_button = new QPushButton(tr("Save Team As..."), dialog);
   save_button->setAutoDefault(false);
   save_button->setToolTip(tr("Keep the team in the box on this device, under a name."));
@@ -798,10 +813,13 @@ QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* t
     combo->addItem(tr("Saved teams..."), QString());
     for (const std::string& name : XDNetplay::ListSavedTeams())
       combo->addItem(QString::fromStdString(name), QString::fromStdString(name));
-    // The sample teams follow under their own line. They carry no name as data, so nothing here
-    // can replace or delete them.
-    combo->insertSeparator(combo->count());
-    for (const XDNetplay::SampleTeam& team : XDNetplay::GetSampleTeams())
+    // The sample teams of the room's format follow under their own line. They carry no name
+    // as data, so nothing here can replace or delete them.
+    const std::vector<XDNetplay::SampleTeam>& samples =
+        XDNetplay::GetSampleTeams(SampleTeamsRoomFormat());
+    if (!samples.empty())
+      combo->insertSeparator(combo->count());
+    for (const XDNetplay::SampleTeam& team : samples)
     {
       combo->addItem(
           tr("%1 (sample, by %2)")
@@ -813,6 +831,19 @@ QHBoxLayout* NetPlayDialog::MakeSavedTeamsRow(QDialog* dialog, QPlainTextEdit* t
     delete_button->setEnabled(!combo->currentData().toString().isEmpty());
   };
   refill(QString());
+  // The host can change the format while this is open. The sample teams then follow; the box
+  // keeps its text.
+  auto* const format_timer = new QTimer(dialog);
+  format_timer->setInterval(1000);
+  connect(format_timer, &QTimer::timeout, dialog,
+          [combo, refill, shown = SampleTeamsRoomFormat()]() mutable {
+            const int format = SampleTeamsRoomFormat();
+            if (format == shown || combo->view()->isVisible())
+              return;
+            shown = format;
+            refill(combo->currentData().toString());
+          });
+  format_timer->start();
   connect(combo, &QComboBox::activated, dialog, [combo, team_edit, delete_button](int index) {
     delete_button->setEnabled(!combo->itemData(index).toString().isEmpty());
     if (index <= 0)

@@ -7,7 +7,6 @@
 #include <array>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -24,6 +23,7 @@
 #include "Core/HW/GBAMoveNames.h"
 #include "Core/HW/Memmap.h"
 #include "Core/System.h"
+#include "Core/XDPractice/PracticeBot.h"
 
 namespace XDBattleRecorder
 {
@@ -58,6 +58,7 @@ constexpr u32 MON_MOVES = 0x80;      // u16, every 4 bytes for the four moves
 constexpr u32 MON_PP = 0x82;         // u8, every 4 bytes for the four moves
 
 constexpr u8 RESULT_MISSED = 0x45;
+constexpr u16 MOVE_PROTECT = 182, MOVE_DETECT = 197;
 // Held items (Gen 3 item IDs) the record names when they act.
 constexpr u16 ITEM_SITRUS_BERRY = 142;
 constexpr u16 ITEM_WHITE_HERB = 180;
@@ -68,10 +69,11 @@ constexpr std::array<std::pair<u16, const char*>, 5> PINCH_BERRIES{{{168, "Liech
                                                                   {171, "Petaya Berry"},
                                                                   {172, "Apicot Berry"},
                                                                   {170, "Salac Berry"}}};
-// The GBA link block XD sends at each choice: after a start word, 373 words. Party record i
-// (the side's four Pokemon in battle, in its current order) starts at word 9 + 85 * i: HP, then
-// at byte 8 the four move IDs.
-constexpr size_t LINK_BLOCK_WORDS = 373;
+// The GBA link block XD sends at each choice, after a start word: 9 words, 85 for each of the
+// side's Pokemon in battle (in its current order; HP, then at byte 8 the four move IDs) and 6 for
+// each position. The first three bytes hold a half-byte per Pokemon, F for none, and byte 7 the
+// number of positions: 4, or 2 in singles. Four Pokemon in doubles make 373 words.
+constexpr size_t LINK_HEADER_WORDS = 9, LINK_MON_WORDS = 85, LINK_POSITION_WORDS = 6;
 constexpr std::array<const char*, 7> STAGE_NAMES{"atk", "def",     "spa",    "spd",
                                                  "spe", "accuracy", "evasion"};
 constexpr std::array<const char*, 7> STAGE_TEXT{"Attack",  "Defense",  "Sp. Atk", "Sp. Def",
@@ -90,10 +92,26 @@ struct SlotState
   std::string name;
 };
 
+// The attack in progress, until it is known whether its target lost HP.
+struct Attack
+{
+  int target = 0;
+  std::string who;
+  std::string text_who;
+  bool blocked = false;  // the target used Protect or Detect this turn
+  size_t log_at = 0;     // where a line about it goes
+  size_t text_at = 0;
+};
+
 struct Battle
 {
   std::array<SlotState, 4> slots;
   std::array<std::string, 2> players;
+  bool multi = false;
+  std::array<size_t, 2> fainted{};
+  std::optional<Attack> attack;
+  std::string file;  // its records, without what follows the number
+  int saved_turn = 0;
   std::array<std::vector<TeamMember>, 2> teams;
   std::set<std::pair<int, size_t>> items_used;  // side, team index
   std::array<std::map<std::array<u16, 4>, std::string>, 2> seen_moves;  // sorted moves -> name
@@ -114,8 +132,13 @@ struct Battle
 std::optional<Battle> s_battle;
 std::mutex s_teams_mutex;
 std::array<std::vector<TeamMember>, 2> s_teams;
-// From the GBA link: each side's four Pokemon in battle, by their moves. Guarded by s_teams_mutex.
+// From the GBA link: each side's Pokemon in battle, by their moves, and whether it is a single
+// battle. Guarded by s_teams_mutex.
 std::array<std::vector<std::array<u16, 4>>, 2> s_brought;
+bool s_singles = false;
+// Guarded by s_teams_mutex too.
+std::optional<Watched> s_watched;
+std::string s_options;
 std::array<std::optional<std::vector<u8>>, 4> s_link_block;
 std::string s_session_stamp;
 int s_battle_count = 0;
@@ -200,6 +223,30 @@ SlotState ReadSlot(const Memory::MemoryManager& mem, int index)
   if (state.species == 0 || state.level == 0)
     state.pokemon = 0;
   return state;
+}
+
+// Attacks that do nothing on the turn they are chosen, or that turn's end.
+bool HitsLater(u16 move)
+{
+  // Razor Wind, Fly, Solar Beam, Dig, Bide, Skull Bash, Sky Attack, Future Sight, Dive, Bounce,
+  // Doom Desire
+  constexpr std::array<u16, 11> MOVES{13, 19, 76, 91, 117, 130, 143, 248, 291, 340, 353};
+  return std::ranges::find(MOVES, move) != MOVES.end();
+}
+
+// XD's own word for a miss is rarely there, so an attack that took no HP gets a line here.
+void SettleAttack(Battle& battle)
+{
+  const std::optional<Attack> attack = std::exchange(battle.attack, std::nullopt);
+  if (!attack || battle.result_shown)
+    return;
+  battle.log.insert(battle.log.begin() + attack->log_at,
+                    attack->blocked ?
+                        fmt::format("|-activate|{}|Protect", attack->who) :
+                        fmt::format("|-message|No damage to {}.", attack->text_who));
+  battle.text.insert(battle.text.begin() + attack->text_at,
+                     attack->blocked ? fmt::format("    {} protected itself", attack->text_who) :
+                                       fmt::format("    No damage to {}", attack->text_who));
 }
 
 std::string SpeciesKey(u16 species)
@@ -318,6 +365,7 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
   const int turn = Read16(mem, FLOOR_TURN);
   if (turn != battle.turn && turn != 0)
   {
+    SettleAttack(battle);
     battle.turn = turn;
     battle.move_this_turn = {};
     battle.log.push_back("|");
@@ -347,11 +395,20 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
     {
       const u16 move = Read16(mem, SLOTS[i] + SLOT_MOVE + MOVE_ID);
       const std::optional<int> aim = SlotOf(target);
+      SettleAttack(battle);
       battle.log.push_back("|");
       battle.log.push_back(fmt::format("|move|{}|{}|{}", Who(battle, i), MoveName(move),
                                        aim ? Who(battle, *aim) : std::string{}));
       battle.text.push_back(fmt::format("  {}: {}{}", TextWho(battle, i), MoveName(move),
                                         aim ? " on " + TextWho(battle, *aim) : std::string{}));
+      if (aim && *aim != i && battle.slots[*aim].hp > 0 && XDNetplay::Bot::IsAttack(move) &&
+          !HitsLater(move))
+      {
+        const u16 other = battle.move_this_turn[*aim];
+        battle.attack = Attack{*aim, Who(battle, *aim), TextWho(battle, *aim),
+                               other == MOVE_PROTECT || other == MOVE_DETECT, battle.log.size(),
+                               battle.text.size()};
+      }
       battle.move_this_turn[i] = move;
       battle.acting = i;
       battle.crit_shown = false;
@@ -366,6 +423,8 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
       std::string from;  // what healed it, when that is known
       if (now.hp < was.hp)
       {
+        if (battle.attack && battle.attack->target == i)
+          battle.attack.reset();
         if (battle.acting >= 0 && !battle.crit_shown && target == SLOTS[i] &&
             Read8(mem, SLOTS[battle.acting] + SLOT_MOVE + MOVE_CRIT) == 2)
         {
@@ -399,6 +458,7 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
                                         from.empty() ? "" : " (" + from + ")"));
       if (now.hp == 0)
       {
+        ++battle.fainted[i / 2];
         battle.log.push_back(fmt::format("|faint|{}", who));
         battle.text.push_back(fmt::format("    {} fainted", TextWho(battle, i)));
       }
@@ -500,7 +560,7 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
     if (aim && *aim != battle.acting)
     {
       const u16 move = battle.move_this_turn[*aim];
-      if (move == 182 || move == 197)
+      if (move == MOVE_PROTECT || move == MOVE_DETECT)
       {
         battle.log.push_back(fmt::format("|-activate|{}|Protect", Who(battle, *aim)));
         battle.text.push_back(fmt::format("    {} protected itself", TextWho(battle, *aim)));
@@ -523,16 +583,76 @@ std::string Stamp()
   return buffer.data();
 }
 
-void WriteBattle(Battle& battle)
+// Names a player typed, safe in a pipe-separated log inside a web page.
+std::string PlainText(std::string text)
+{
+  for (char& c : text)
+  {
+    if (static_cast<unsigned char>(c) < 0x20 || c == '|' || c == '<' || c == '>' || c == '&')
+      c = '?';
+  }
+  return text;
+}
+
+// Replaces a file in one step, so that no half of it is ever left.
+void WriteRecord(const std::string& path, const std::string& content)
+{
+  const std::string temporary = File::GetTempFilenameForAtomicWrite(path);
+  if (!File::WriteStringToFile(temporary, content) || !File::Rename(temporary, path))
+    File::Delete(temporary, File::IfAbsentBehavior::NoConsoleWarning);
+}
+
+enum class Stage
+{
+  Running,   // saved as far as it is, in case the game never gets to end it
+  CutShort,  // the game was stopped
+  Over,
+};
+
+// Takes a copy: what is added for a battle that still runs must not stay.
+void WriteBattle(Battle battle, Stage stage, std::string* file)
 {
   if (battle.text.size() <= 1)
     return;
 
+  std::optional<Watched> watched;
+  std::string options;
+  std::array<std::vector<std::array<u16, 4>>, 2> brought;
+  bool singles = false;
+  {
+    std::lock_guard lock(s_teams_mutex);
+    watched = s_watched;
+    options = s_options;
+    if (stage != Stage::Running)
+      s_options.clear();
+    brought = s_brought;
+    singles = s_singles;
+  }
+
+  // Sides that lost all they brought. XD lets seconds pass between that and the battle's end. In
+  // Multi the link tells of one trainer a side only.
+  std::array<bool, 2> lost{};
+  for (size_t side = 0; side < 2 && !battle.multi; ++side)
+    lost[side] = !brought[side].empty() && battle.fainted[side] >= brought[side].size();
+  const bool decided = lost[0] || lost[1];
   std::array<bool, 2> alive{};
   for (size_t i = 0; i < battle.slots.size(); ++i)
     alive[i / 2] = alive[i / 2] || (battle.slots[i].pokemon != 0 && battle.slots[i].hp > 0);
-  // Only the Pokemon on the field are known here, so a side with one on the bench can look beaten.
-  if (alive[0] != alive[1])
+  if (lost[0] != lost[1])
+    alive = {lost[1], lost[0]};
+  // Only the Pokemon on the field are known otherwise, so a side with one on the bench can look
+  // beaten.
+  if (stage != Stage::Over && !decided)
+  {
+    const std::string line =
+        stage == Stage::Running ?
+            fmt::format("Not finished. Last saved at the start of turn {}.", battle.turn) :
+            fmt::format("Ended early on turn {}.", battle.turn);
+    battle.log.push_back("|");
+    battle.log.push_back("|message|" + line);
+    battle.text.push_back(line);
+  }
+  else if (alive[0] != alive[1])
   {
     battle.log.push_back("|");
     const std::string& winner = battle.players[alive[0] ? 0 : 1];
@@ -545,9 +665,10 @@ void WriteBattle(Battle& battle)
   }
 
   const std::string title = fmt::format("{} vs. {}", battle.players[0], battle.players[1]);
-  std::string log = fmt::format("|gametype|doubles\n|player|p1|{}||\n|player|p2|{}||\n|gen|3\n"
+  std::string log = fmt::format("|gametype|{}\n|player|p1|{}||\n|player|p2|{}||\n|gen|3\n"
                                 "|tier|[Gen 3] OrreLink\n",
-                                battle.players[0], battle.players[1]);
+                                singles ? "singles" : "doubles", battle.players[0],
+                                battle.players[1]);
   std::string team_text;
   if (!battle.teams[0].empty() || !battle.teams[1].empty())
   {
@@ -567,10 +688,19 @@ void WriteBattle(Battle& battle)
     log += "|teampreview\n";
   }
   log += "|start\n";
-  std::array<std::vector<std::array<u16, 4>>, 2> brought;
+  std::string watched_text;
+  if (watched)
   {
-    std::lock_guard lock(s_teams_mutex);
-    brought = s_brought;
+    watched_text = fmt::format("Watched battle, {}\n", PlainText(watched->format));
+    log += "|message|" + watched_text;
+    for (int side = 0; side < 2; ++side)
+    {
+      const std::string line =
+          fmt::format("{} plays {}\n", battle.players[side], PlainText(watched->team_names[side]));
+      log += "|message|" + line;
+      watched_text += line;
+    }
+    watched_text += '\n';
   }
   for (int side = 0; side < 2; ++side)
   {
@@ -601,32 +731,43 @@ void WriteBattle(Battle& battle)
   }
   for (const std::string& line : battle.log)
     log += line + '\n';
-  std::string text = fmt::format("OrreLink battle record: {}\n\n{}{}", title, team_text,
-                                 team_text.empty() ? "" : "\n");
+  std::string text = fmt::format("OrreLink battle record: {}\n\n{}{}{}", title, watched_text,
+                                 team_text, team_text.empty() ? "" : "\n");
   for (const std::string& line : battle.text)
     text += line + '\n';
 
-  if (s_session_stamp.empty())
-    s_session_stamp = Stamp();
-  ++s_battle_count;
-  const std::string base = fmt::format("{}Battle Records/battle_{}_{}",
-                                       File::GetUserPath(D_GBAUSER_IDX), s_session_stamp,
-                                       s_battle_count);
+  if (file->empty())
+  {
+    if (s_session_stamp.empty())
+      s_session_stamp = Stamp();
+    *file = fmt::format("{}Battle Records/battle_{}_{}", File::GetUserPath(D_GBAUSER_IDX),
+                        s_session_stamp, ++s_battle_count);
+  }
+  const std::string& base = *file;
   File::CreateFullPath(base);
-  std::ofstream(base + ".txt", std::ios::trunc) << text;
-  std::ofstream(base + ".html", std::ios::trunc)
-      << "<!DOCTYPE html>\n<meta charset=\"utf-8\" />\n<!-- version 1 -->\n"
-         "<title>OrreLink replay: "
-      << title
-      << "</title>\n"
-         "<div class=\"wrapper replay-wrapper\" style=\"max-width:1180px;margin:0 auto\">\n"
-         "<input type=\"hidden\" name=\"replayid\" value=\"orrelink\" />\n"
-         "<div class=\"battle\"></div><div class=\"battle-log\"></div>"
-         "<div class=\"replay-controls\"></div><div class=\"replay-controls-2\"></div>\n"
-         "<script type=\"text/plain\" class=\"battle-log-data\">\n"
-      << log
-      << "</script>\n</div>\n"
-         "<script src=\"https://play.pokemonshowdown.com/js/replay-embed.js\"></script>\n";
+  WriteRecord(base + ".txt", text);
+  if (!options.empty())
+  {
+    WriteRecord(base + "_options.txt",
+                "What each side weighed: " + title + "\n\n" + watched_text +
+                    "The five best lines of each choice. > = chosen, then the bot's score (higher "
+                    "is better)\nand how likely a person would be to play it.\n\n" +
+                    options);
+  }
+  const std::string page =
+      "<!DOCTYPE html>\n<meta charset=\"utf-8\" />\n<!-- version 1 -->\n"
+      "<title>OrreLink replay: " +
+      title +
+      "</title>\n"
+      "<div class=\"wrapper replay-wrapper\" style=\"max-width:1180px;margin:0 auto\">\n"
+      "<input type=\"hidden\" name=\"replayid\" value=\"orrelink\" />\n"
+      "<div class=\"battle\"></div><div class=\"battle-log\"></div>"
+      "<div class=\"replay-controls\"></div><div class=\"replay-controls-2\"></div>\n"
+      "<script type=\"text/plain\" class=\"battle-log-data\">\n" +
+      log +
+      "</script>\n</div>\n"
+      "<script src=\"https://play.pokemonshowdown.com/js/replay-embed.js\"></script>\n";
+  WriteRecord(base + ".html", page);
 }
 }  // namespace
 
@@ -642,6 +783,20 @@ void ClearTeams()
   s_teams = {};
 }
 
+void SetWatched(std::optional<Watched> watched)
+{
+  std::lock_guard lock(s_teams_mutex);
+  s_watched = std::move(watched);
+  s_options.clear();
+}
+
+void AddOptions(const std::string& text)
+{
+  std::lock_guard lock(s_teams_mutex);
+  if (s_watched)
+    s_options += text;
+}
+
 void OnField(Core::System& system)
 {
   if (SConfig::GetInstance().GetGameID() != "GXXE01")
@@ -654,10 +809,12 @@ void OnField(Core::System& system)
   if (!in_battle)
   {
     if (s_battle)
-      WriteBattle(*s_battle);
+      WriteBattle(*s_battle, Stage::Over, &s_battle->file);
     s_battle.reset();
     std::lock_guard lock(s_teams_mutex);
+    s_options.clear();
     s_brought = {};
+    s_singles = false;
     return;
   }
 
@@ -668,6 +825,7 @@ void OnField(Core::System& system)
       return;
     s_battle.emplace();
     s_battle->players = {ReadPlayer(mem, 0), ReadPlayer(mem, 1)};
+    s_battle->multi = !ReadText(mem, TRAINER_NAME + TRAINER_NAME_MULTI_STEP).empty();
     {
       std::lock_guard lock(s_teams_mutex);
       s_battle->teams = s_teams;
@@ -680,6 +838,18 @@ void OnField(Core::System& system)
     }
   }
   Step(mem, *s_battle);
+
+  // The game may never get to end a watched battle, as when the system stops the app.
+  if (s_battle->turn == s_battle->saved_turn)
+    return;
+  s_battle->saved_turn = s_battle->turn;
+  bool watched = false;
+  {
+    std::lock_guard lock(s_teams_mutex);
+    watched = s_watched.has_value();
+  }
+  if (watched)
+    WriteBattle(*s_battle, Stage::Running, &s_battle->file);
 }
 
 void OnLinkWrite(int device, const u8* word)
@@ -698,20 +868,29 @@ void OnLinkWrite(int device, const u8* word)
   if (w == std::array<u8, 4>{0, 0, 0, 0x66})
   {
     block.emplace();
-    block->reserve(LINK_BLOCK_WORDS * 4);
     return;
   }
   if (!block)
     return;
   block->insert(block->end(), w.begin(), w.end());
-  if (block->size() < LINK_BLOCK_WORDS * 4)
+  if (block->size() < 8)
     return;
+  size_t party = 0;
+  for (size_t i = 0; i < 6; ++i)
+    party += (((*block)[i / 2] >> (i % 2 * 4)) & 0xF) != 0xF;
+  const bool singles = (*block)[7] == 2;
+  if (block->size() < 4 * (LINK_HEADER_WORDS + LINK_MON_WORDS * party +
+                           LINK_POSITION_WORDS * (singles ? size_t(2) : size_t(4))))
+  {
+    return;
+  }
+  s_singles = singles;
   std::vector<std::array<u16, 4>>& brought = s_brought[device - 1];
   if (brought.empty())
   {
-    for (size_t i = 0; i < 4; ++i)
+    for (size_t i = 0; i < party; ++i)
     {
-      const size_t at = (9 + 85 * i) * 4 + 8;
+      const size_t at = (LINK_HEADER_WORDS + LINK_MON_WORDS * i) * 4 + 8;
       std::array<u16, 4> moves{};
       for (size_t m = 0; m < 4; ++m)
         moves[m] = static_cast<u16>((*block)[at + 2 * m] | ((*block)[at + 2 * m + 1] << 8));
@@ -725,7 +904,7 @@ void OnLinkWrite(int device, const u8* word)
 void Finish()
 {
   if (s_battle)
-    WriteBattle(*s_battle);
+    WriteBattle(*s_battle, Stage::CutShort, &s_battle->file);
   s_battle.reset();
   s_session_stamp.clear();
   s_battle_count = 0;

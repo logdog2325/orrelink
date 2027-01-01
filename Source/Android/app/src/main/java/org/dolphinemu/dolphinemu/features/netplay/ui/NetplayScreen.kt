@@ -112,6 +112,7 @@ import org.dolphinemu.dolphinemu.features.netplay.model.NetworkMode
 import org.dolphinemu.dolphinemu.features.netplay.model.Player
 import org.dolphinemu.dolphinemu.features.netplay.model.SaveTransferProgress
 import org.dolphinemu.dolphinemu.features.netplay.model.TraversalState
+import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.gen3.EmeraldSave
 import org.dolphinemu.dolphinemu.features.xdnetplay.gen3.Gen3Text
@@ -364,7 +365,13 @@ fun NetplayScreen(
                     SavedTeamsRow(
                         teamText = teamDraft,
                         onPick = { teamDraft = it },
-                        enabled = !useMySave
+                        enabled = !useMySave,
+                        // The room's format, not this device's own, once the server said it.
+                        sampleFormat = if (roomFormatName != null) {
+                            roomFormat
+                        } else {
+                            IntSetting.MAIN_XD_FORMAT.int
+                        }
                     )
                     OutlinedTextField(
                         value = teamDraft,
@@ -2243,11 +2250,19 @@ private fun PreviewNetplayScreen() {
 }
 
 /**
- * XD Netplay: the Submit Team sheet's saved teams (Showdown text files on this device). Picking
- * one only fills the team box; Save stores what the box holds under a name.
+ * XD Netplay: the Submit Team sheet's saved teams (Showdown text files on this device), then the
+ * sample teams of [sampleFormat]'s list. Picking one only fills the team box; Save stores what
+ * the box holds under a name.
  */
 @Composable
-private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: Boolean) {
+private fun SavedTeamsRow(
+    teamText: String,
+    onPick: (String) -> Unit,
+    enabled: Boolean,
+    sampleFormat: Int
+) {
+    // Follows a change of the room's format; the list may be empty.
+    val samples = TeamsBridge.sampleTeams(sampleFormat)
     var names by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
     var picked by remember { mutableStateOf<String?>(null) }
     var sample by remember { mutableStateOf<String?>(null) }
@@ -2277,8 +2292,8 @@ private fun SavedTeamsRow(teamText: String, onPick: (String) -> Unit, enabled: B
                     )
                 }
                 // The sample teams never become "picked", so Delete cannot reach them.
-                HorizontalDivider()
-                TeamsBridge.sampleTeams.forEach { team ->
+                if (samples.isNotEmpty()) HorizontalDivider()
+                samples.forEach { team ->
                     DropdownMenuItem(
                         text = {
                             Text(stringResource(R.string.xd_sample_team, team.name, team.author))

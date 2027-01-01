@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -67,6 +68,16 @@ data class SaveSlotUiState(
     val restoreEnabled: Boolean
 )
 
+/** What "Watch a battle" plays: each side's team ("" = random) and trainer, music and location. */
+data class WatchSetup(
+    val team1: String = "",
+    val team2: String = "",
+    val model1: Int = 0,
+    val model2: Int = 0,
+    val music: Int = 0,
+    val venue: Int = 0
+)
+
 @Composable
 fun XDLauncherScreen(
     initialized: Boolean,
@@ -94,6 +105,11 @@ fun XDLauncherScreen(
     practiceTeam: String,
     onPracticeOpponentChanged: (String, Int, String) -> Unit,
     onResetPracticeOpponent: () -> Unit,
+    onWatchBattle: () -> Unit,
+    watchRefusal: String?,
+    onOpenWatch: () -> Unit,
+    watchSetup: WatchSetup,
+    onWatchSetupChanged: (WatchSetup) -> Unit,
     onBattle: () -> Unit,
     modelOptions: List<BattleStyleBridge.StyleOption>,
     musicOptions: List<BattleStyleBridge.StyleOption>,
@@ -184,9 +200,15 @@ fun XDLauncherScreen(
                             onClick = onFindBattles,
                             enabled = canPlay
                         )
+                        // The count is that of the format's own sample teams; there may be none.
+                        val sampleCount = TeamsBridge.sampleTeams(formatId).size
                         MenuRow(
                             title = "Teams",
-                            detail = "Your teams and ${TeamsBridge.sampleTeams.size} sample teams",
+                            detail = if (sampleCount > 0) {
+                                "Your teams and $sampleCount sample teams"
+                            } else {
+                                "Your teams"
+                            },
                             onClick = { page = LauncherPage.Teams }
                         )
                         MenuRow(
@@ -209,11 +231,26 @@ fun XDLauncherScreen(
                         )
                         val botName =
                             practiceName.ifBlank { XDLauncherActivity.PRACTICE_DEFAULT_NAME }
-                        val botTeam = practiceTeam.ifEmpty { "random sample team" }
+                        // A sample team of another format's list is not played: random then.
+                        val teamPlays = remember(practiceTeam, formatId, page) {
+                            practiceTeam.isNotEmpty() &&
+                                (TeamsBridge.sampleTeams(formatId).any { it.name == practiceTeam } ||
+                                    practiceTeam in SaveImportBridge.listSavedTeams())
+                        }
+                        val botTeam = if (teamPlays) practiceTeam else "random sample team"
                         MenuRow(
                             title = "Change opponent",
                             detail = "$botName, $botTeam",
                             onClick = { page = LauncherPage.Opponent }
+                        )
+                        MenuRow(
+                            title = "Watch a battle",
+                            detail = "CHOBOT against CHOBOT",
+                            onClick = {
+                                onOpenWatch()
+                                page = LauncherPage.Watch
+                            },
+                            enabled = canPlay && emeraldRomSet
                         )
                     },
                     right = {
@@ -295,9 +332,21 @@ fun XDLauncherScreen(
                     name = practiceName,
                     modelId = practiceModelId,
                     team = practiceTeam,
+                    formatId = formatId,
                     modelOptions = modelOptions,
                     onChanged = onPracticeOpponentChanged,
                     onReset = onResetPracticeOpponent
+                )
+
+                LauncherPage.Watch -> WatchPage(
+                    setup = watchSetup,
+                    formatId = formatId,
+                    modelOptions = modelOptions,
+                    musicOptions = musicOptions,
+                    venueOptions = venueOptions,
+                    refusal = watchRefusal,
+                    onChanged = onWatchSetupChanged,
+                    onWatch = onWatchBattle
                 )
 
                 LauncherPage.Setup -> TwoColumns(
@@ -349,7 +398,7 @@ fun XDLauncherScreen(
 
 private enum class LauncherPage(val title: String) {
     Home("OrreLink"), Teams("Teams"), Settings("Battle settings"), Opponent("Practice opponent"),
-    Setup("Set-up")
+    Watch("Watch a battle"), Setup("Set-up")
 }
 
 private fun List<BattleStyleBridge.StyleOption>.nameOf(id: Int): String =
@@ -383,22 +432,142 @@ private fun TwoColumns(
     }
 }
 
+/** The teams a bot can play. */
+@Composable
+private fun BotTeamDropdown(
+    team: String,
+    formatId: Int,
+    description: String? = null,
+    onSelected: (String) -> Unit
+) {
+    // "" is the random pick. A saved team named like a listed sample team is left out: shared
+    // core would use the sample. Only the sample teams of the current format are listed; a team from
+    // another format's list shows as random and stays stored until the player picks here.
+    val teams = remember(formatId) {
+        val samples = TeamsBridge.sampleTeams(formatId).map { it.name }
+        listOf("") +
+            SaveImportBridge.listSavedTeams()
+                .filter { it !in samples } +
+            samples
+    }
+    // The format picker is a plain list of numbered names; here the number is the place in the
+    // list.
+    FormatDropdown(
+        label = "Team",
+        formats = teams.mapIndexed { index, entry ->
+            index to entry.ifEmpty { "Random sample team" }
+        },
+        selectedId = teams.indexOf(team).coerceAtLeast(0),
+        fallbackId = 0,
+        onSelected = { onSelected(teams[it]) },
+        modifier = Modifier.fillMaxWidth(),
+        description = description
+    )
+}
+
+/** "Watch a battle": the bot on both sides. Each change is saved at once. */
+@Composable
+private fun WatchPage(
+    setup: WatchSetup,
+    formatId: Int,
+    modelOptions: List<BattleStyleBridge.StyleOption>,
+    musicOptions: List<BattleStyleBridge.StyleOption>,
+    venueOptions: List<BattleStyleBridge.StyleOption>,
+    refusal: String?,
+    onChanged: (WatchSetup) -> Unit,
+    onWatch: () -> Unit
+) {
+    TwoColumns(
+        left = {
+            // The names shared core gives the two (WatchBattle::NAMES).
+            SeaPanel("CHOBOT") {
+                WatchedPlayer(
+                    "CHOBOT", setup.model1, setup.team1, formatId, modelOptions,
+                    onModel = { onChanged(setup.copy(model1 = it)) },
+                    onTeam = { onChanged(setup.copy(team1 = it)) }
+                )
+            }
+            SeaPanel("CHOBOT2") {
+                WatchedPlayer(
+                    "CHOBOT2", setup.model2, setup.team2, formatId, modelOptions,
+                    onModel = { onChanged(setup.copy(model2 = it)) },
+                    onTeam = { onChanged(setup.copy(team2 = it)) }
+                )
+            }
+        },
+        right = {
+            SeaPanel(null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BattleStyleDropdown(
+                        label = stringResource(R.string.xd_style_music),
+                        options = musicOptions,
+                        selectedId = setup.music,
+                        defaultLabel = stringResource(R.string.xd_style_game_default),
+                        onSelected = { onChanged(setup.copy(music = it)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    BattleStyleDropdown(
+                        label = stringResource(R.string.xd_style_venue),
+                        options = venueOptions,
+                        selectedId = setup.venue,
+                        defaultLabel = stringResource(R.string.xd_style_game_default),
+                        onSelected = { onChanged(setup.copy(venue = it)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row {
+                        Text("Format", color = XDColors.TextDim, modifier = Modifier.width(84.dp))
+                        Text(FormatBridge.displayName(formatId))
+                    }
+                    Text(
+                        "Go through XD's menus with your controller, the bots do the rest.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = XDColors.TextDim
+                    )
+                    Button(onClick = onWatch, modifier = Modifier.fillMaxWidth()) {
+                        Text("Watch battle")
+                    }
+                    if (refusal != null) Text(refusal, color = XDColors.Bad)
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun WatchedPlayer(
+    name: String,
+    modelId: Int,
+    team: String,
+    formatId: Int,
+    modelOptions: List<BattleStyleBridge.StyleOption>,
+    onModel: (Int) -> Unit,
+    onTeam: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BattleStyleDropdown(
+            label = "Trainer",
+            options = modelOptions,
+            selectedId = modelId,
+            defaultLabel = stringResource(R.string.xd_style_game_default),
+            onSelected = onModel,
+            modifier = Modifier.fillMaxWidth(),
+            description = "Trainer of $name"
+        )
+        BotTeamDropdown(team, formatId, "Team of $name", onTeam)
+    }
+}
+
 /** The practice bot's name, trainer and team. Each change is saved at once. */
 @Composable
 private fun PracticeOpponentPage(
     name: String,
     modelId: Int,
     team: String,
+    formatId: Int,
     modelOptions: List<BattleStyleBridge.StyleOption>,
     onChanged: (String, Int, String) -> Unit,
     onReset: () -> Unit
 ) {
-    // "" is the random pick. A saved team named like a sample team is left out: shared core
-    // would use the sample.
-    val teams = remember {
-        val samples = TeamsBridge.sampleTeams.map { it.name }
-        listOf("") + SaveImportBridge.listSavedTeams().filter { it !in samples } + samples
-    }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         SeaPanel(null) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -417,18 +586,7 @@ private fun PracticeOpponentPage(
                     onSelected = { onChanged(name, it, team) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                // The format picker is a plain list of numbered names; here the number is the
-                // place in the list.
-                FormatDropdown(
-                    label = "Team",
-                    formats = teams.mapIndexed { index, entry ->
-                        index to entry.ifEmpty { "Random sample team" }
-                    },
-                    selectedId = teams.indexOf(team).coerceAtLeast(0),
-                    fallbackId = 0,
-                    onSelected = { onChanged(name, modelId, teams[it]) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                BotTeamDropdown(team, formatId) { onChanged(name, modelId, it) }
                 OutlinedButton(onClick = onReset) {
                     Text("Reset to ${XDLauncherActivity.PRACTICE_DEFAULT_NAME}")
                 }

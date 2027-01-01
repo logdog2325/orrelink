@@ -79,6 +79,7 @@
     <ClCompile Include="Core\PowerPC\DivUtilsTest.cpp" />
     <ClCompile Include="Core\PowerPC\PageTableHostMappingTest.cpp" />
     <ClCompile Include="Core\TeamScreensTest.cpp" />
+    <ClCompile Include="Core\XDBattleRecorderTest.cpp" />
     <ClCompile Include="VideoCommon\VertexLoaderTest.cpp" />
     <ClCompile Include="StubHost.cpp" />
   </ItemGroup>

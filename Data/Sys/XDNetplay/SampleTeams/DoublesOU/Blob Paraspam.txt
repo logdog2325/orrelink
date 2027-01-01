@@ -1,0 +1,60 @@
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Light Screen
+- Protect
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+Happiness: 0
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Hidden Power [Bug]
+- Frustration
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 252 HP / 112 Def / 144 Spe
+Bold Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Hidden Power [Fire]
+- Psychic
+- Calm Mind
+- Reflect
+
+Blissey @ Leftovers
+Ability: Natural Cure
+Shiny: Yes
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+IVs: 0 Atk
+- Soft-Boiled
+- Seismic Toss
+- Thunder Wave
+- Heal Bell
+
+PTSD (Suicune) @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 24 Def / 216 SpD / 16 Spe
+Calm Nature
+IVs: 0 Atk
+- Waterfall
+- Rest
+- Sleep Talk
+- Calm Mind
+
+Arcanine @ Leftovers
+Ability: Intimidate
+EVs: 252 HP / 80 SpA / 176 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Hidden Power [Grass]
+- Charm
+- Protect

@@ -625,6 +625,7 @@
     <ClInclude Include="UICommon\XDNetplay\TrainerFaces.h" />
     <ClInclude Include="UICommon\XDNetplay\UpdateCheck.h" />
     <ClInclude Include="UICommon\XDNetplay\Version.h" />
+    <ClInclude Include="UICommon\XDNetplay\WatchBattle.h" />
     <ClInclude Include="UpdaterCommon\UI.h" />
     <ClInclude Include="UpdaterCommon\UpdaterCommon.h" />
     <ClInclude Include="VideoBackends\D3D\D3DBase.h" />
@@ -1355,6 +1356,7 @@
     <ClCompile Include="UICommon\XDNetplay\TeamView.cpp" />
     <ClCompile Include="UICommon\XDNetplay\TrainerFaces.cpp" />
     <ClCompile Include="UICommon\XDNetplay\UpdateCheck.cpp" />
+    <ClCompile Include="UICommon\XDNetplay\WatchBattle.cpp" />
     <ClCompile Include="UpdaterCommon\UpdaterCommon.cpp" />
     <ClCompile Include="VideoBackends\D3D\D3DBase.cpp" />
     <ClCompile Include="VideoBackends\D3D\D3DBoundingBox.cpp" />

@@ -104,6 +104,41 @@ struct Species
 };
 #include "Core/XDPractice/PracticeBotData.inc"
 #include "Core/XDPractice/PracticeHumanData.inc"
+// The same numbers learnt from Doubles OU games, and what that format alone needs.
+namespace DoublesOu
+{
+#include "Core/XDPractice/PracticeHumanDataDoublesOu.inc"
+}
+
+// What was learnt for one format.
+struct Learnt
+{
+  const float (*hidden)[std::size(HUMAN_HIDDEN[0])];
+  const float* bias;
+  const float* out;
+  const float* direct;
+  const float* pair;
+  const float (*move)[std::size(HUMAN_MOVE[0])];
+  const float (*species)[std::size(HUMAN_SPECIES[0])];
+  const float* judge;
+};
+constexpr Learnt LEARNT[2] = {
+    {HUMAN_HIDDEN, HUMAN_BIAS, HUMAN_OUT, HUMAN_DIRECT, HUMAN_PAIR, HUMAN_MOVE, HUMAN_SPECIES,
+     JUDGE},
+    {DoublesOu::HUMAN_HIDDEN, DoublesOu::HUMAN_BIAS, DoublesOu::HUMAN_OUT,
+     DoublesOu::HUMAN_DIRECT, DoublesOu::HUMAN_PAIR, DoublesOu::HUMAN_MOVE,
+     DoublesOu::HUMAN_SPECIES, DoublesOu::JUDGE},
+};
+static_assert(std::size(DoublesOu::HUMAN_BIAS) == std::size(HUMAN_BIAS) &&
+              std::size(DoublesOu::HUMAN_DIRECT) == std::size(HUMAN_DIRECT) &&
+              std::size(DoublesOu::HUMAN_PAIR) == std::size(HUMAN_PAIR) &&
+              std::size(DoublesOu::HUMAN_MOVE) == std::size(HUMAN_MOVE) &&
+              std::size(DoublesOu::HUMAN_SPECIES) == std::size(HUMAN_SPECIES) &&
+              std::size(DoublesOu::JUDGE) == std::size(JUDGE));
+const Learnt& LearntFor(Format format)
+{
+  return LEARNT[format == Format::DoublesOu ? 1 : 0];
+}
 
 enum Type
 {
@@ -141,23 +176,47 @@ struct Weights
   float beaten = 4.0f, bonus = 1.0f;
   float width = 1.0f;       // how many lines are looked at closely
   float next_width = 2.0f;  // and in the turn after
+  // For battles of six, where most of the other team is still unseen and four wait in the back.
+  // The first two made no difference in 1,600 games each and a little less of what people do.
+  float unseen_in = 0;     // a usual Pokemon comes in for a fallen one when nothing else is known
+  float replace_look = 0;  // how far a replacement is judged by the turn it then plays
+  float leads = 1.0f;      // how far the two in front are what people lead with
+  float leads_unknown = 1.0f;  // the same for six that were not among what it learnt from
 };
-#ifdef BOT_TUNE
-const Weights WEIGHTS = [] {
+// Doubles OU, settled by matches against the Orre Colosseum numbers and by what people did: among
+// lines that are as good it goes further by people. One player leads more alike from game to game
+// than all players together do. What people lead with says much less about six that none of them
+// had: there 2 is worse than chance, and .5 was best.
+constexpr Weights DOUBLES_OU_DEFAULTS = [] {
   Weights w;
-  if (const char* const text = std::getenv("BOT_WEIGHTS"))
+  w.human = 4.0f;
+  w.leads = 2.0f;
+  w.leads_unknown = 0.5f;
+  return w;
+}();
+#ifdef BOT_TUNE
+Weights FromEnvironment(const char* name, Weights w)
+{
+  if (const char* const text = std::getenv(name))
   {
-    std::sscanf(text, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &w.health,
+    std::sscanf(text, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &w.health,
                 &w.pressure, &w.last, &w.second_turn,
                 &w.people, &w.temperature, &w.protect, &w.human,
                 &w.team, &w.team_engine, &w.learnt, &w.beaten, &w.bonus,
-                &w.width, &w.next_width);
+                &w.width, &w.next_width, &w.unseen_in, &w.replace_look, &w.leads,
+                &w.leads_unknown);
   }
   return w;
-}();
+}
+const Weights WEIGHTS[2] = {FromEnvironment("BOT_WEIGHTS", {}),
+                            FromEnvironment("BOT_WEIGHTS_DOU", DOUBLES_OU_DEFAULTS)};
 #else
-constexpr Weights WEIGHTS;
+constexpr Weights WEIGHTS[2] = {{}, DOUBLES_OU_DEFAULTS};
 #endif
+const Weights& Tune(Format format)
+{
+  return WEIGHTS[format == Format::DoublesOu ? 1 : 0];
+}
 
 class Random
 {
@@ -552,7 +611,8 @@ float Worth(const State& s, int side)
   {
     if (!mon.species || mon.hp <= 0)
       continue;
-    float value = 1 - WEIGHTS.health * (1 - mon.hp / mon.max_hp) - StatusCost(mon, mon.status);
+    float value = 1 - Tune(s.format).health * (1 - mon.hp / mon.max_hp) -
+                  StatusCost(mon, mon.status);
     if (mon.confused)
       value -= 0.08f;
     if (mon.seeded)
@@ -574,9 +634,10 @@ float Evaluate(const State& s)
     for (const Mon& mon : s.sides[side].mons)
       standing[side] += mon.species && mon.hp > 0 ? mon.alive : 0;
   }
-  float value = Worth(s, 0) - Worth(s, 1) + WEIGHTS.pressure * (Pressure(s, 0) - Pressure(s, 1));
+  const Weights& tune = Tune(s.format);
+  float value = Worth(s, 0) - Worth(s, 1) + tune.pressure * (Pressure(s, 0) - Pressure(s, 1));
   // The last Pokemon count for the whole battle.
-  value += WEIGHTS.last * (std::max(0.0f, 1 - standing[1]) - std::max(0.0f, 1 - standing[0]));
+  value += tune.last * (std::max(0.0f, 1 - standing[1]) - std::max(0.0f, 1 - standing[0]));
   for (int side = 0; side < 2; ++side)
   {
     const float sign = side == 0 ? 1.0f : -1.0f;
@@ -680,13 +741,36 @@ Assets Describe(const State& s, int side)
 float Judge(const State& s, float bonus)
 {
   const Assets own = Describe(s, 0), other = Describe(s, 1);
+  const Weights& tune = Tune(s.format);
+  const float* const judge = LearntFor(s.format).judge;
   float odds = 0;
   for (int i = 0; i < ASSETS; ++i)
-    odds += JUDGE[i] * (own[i] - other[i]);
+    odds += judge[i] * (own[i] - other[i]);
   // Nobody left is a lost battle; no example shows one.
-  odds -= WEIGHTS.beaten * (own[9] - other[9]);
-  const float learnt = 2 * std::tanh((odds + WEIGHTS.bonus * bonus) / 2);
-  return WEIGHTS.learnt * learnt + (1 - WEIGHTS.learnt) * (Evaluate(s) + bonus);
+  odds -= tune.beaten * (own[9] - other[9]);
+  const float learnt = 2 * std::tanh((odds + tune.bonus * bonus) / 2);
+  return tune.learnt * learnt + (1 - tune.learnt) * (Evaluate(s) + bonus);
+}
+
+// One of the side's unseen Pokemon comes in: the commonest that it has not shown.
+void BringUsual(State* s, int side, int slot)
+{
+  Side& own = s->sides[side];
+  const auto has = [&](int species) {
+    return std::any_of(own.mons.begin(), own.mons.end(),
+                       [&](const Mon& mon) { return mon.species == species; });
+  };
+  const auto place = std::find_if(own.mons.begin(), own.mons.end(),
+                                  [](const Mon& mon) { return mon.species == 0; });
+  const auto usual = std::find_if(std::begin(DoublesOu::USUAL), std::end(DoublesOu::USUAL),
+                                  [&](int species) { return !has(species); });
+  if (place == own.mons.end() || usual == std::end(DoublesOu::USUAL))
+    return;
+  *place = {};
+  place->species = *usual;
+  FillUnknown(&*place, 100, s->format);
+  --own.unseen;
+  EnterBattle(s, side, slot, int(place - own.mons.begin()));
 }
 
 struct Actor
@@ -770,14 +854,17 @@ public:
         mon.protected_last = m_protect[side][slot] > 0;
         if (mon.alive > 0.4f && mon.hp > 0)
           continue;
-        for (int to = 0; to < 6; ++to)
+        bool filled = false;
+        for (int to = 0; to < 6 && !filled; ++to)
         {
           if (to != own.active[0] && to != own.active[1] && Standing(own.mons[to]))
           {
             EnterBattle(&next, side, slot, to);
-            break;
+            filled = true;
           }
         }
+        if (!filled && own.unseen > 0 && Tune(next.format).unseen_in > 0)
+          BringUsual(&next, side, slot);
       }
     }
     return next;
@@ -919,7 +1006,7 @@ private:
     case Effect::Endure:
       m_protect[actor.side][actor.slot] = chance * (user->protected_last ? 0.5f : 1.0f) *
                                           (Effect(move.effect) == Effect::Endure ? 0.0f : 1.0f);
-      m_bonus -= sign * (user->protected_last ? 0.22f : WEIGHTS.protect);
+      m_bonus -= sign * (user->protected_last ? 0.22f : Tune(m.format).protect);
       return;
     case Effect::FollowMe:
       m_follow[actor.side] = actor.slot;
@@ -1238,6 +1325,9 @@ std::vector<Actions> Pairs(const State& s, int side)
       out.push_back({a, b});
     }
   }
+  // Two that can only leave, and for the same place: one goes, the other stays and struggles.
+  if (out.empty())
+    out.push_back({first.front(), Action{Action::Kind::Move, 0, 0, 0}});
   return out;
 }
 
@@ -1313,7 +1403,7 @@ void Solve(const std::vector<std::vector<float>>& value, std::vector<float>* own
 float LookFurther(const State& s, float bonus)
 {
   const Actions nothing{};
-  const size_t width = size_t(WEIGHTS.next_width);
+  const size_t width = size_t(Tune(s.format).next_width);
   const std::vector<Actions> all_own = Pairs(s, 0), all_other = Pairs(s, 1);
   std::vector<Actions> other = Best(s, 1, all_other, {nothing}, std::max<size_t>(1, width / 2));
   const std::vector<Actions> own = Best(s, 0, all_own, other, width);
@@ -1626,6 +1716,7 @@ std::vector<float> HumanOdds(const State& s, int side, const std::vector<Actions
                    SPECIES_SIZE = std::size(HUMAN_SPECIES[0]) - 1;
   static_assert(std::size(HUMAN_DIRECT) == INPUTS && std::size(HUMAN_PAIR) == PAIR_INPUTS &&
                 std::size(HUMAN_HIDDEN[0]) == INPUTS + MOVE + SPECIES_SIZE);
+  const Learnt& learnt = LearntFor(s.format);
   const Side& own = s.sides[side];
   const auto taste = [&](int slot, const Action& action) {
     if (action.kind == Action::Kind::Pass)
@@ -1637,22 +1728,22 @@ std::vector<float> HumanOdds(const State& s, int side, const std::vector<Actions
     const int actor = leaves ? next : index >= 0 ? own.mons[index].species : 0;
     const Inputs x = Describe(s, side, slot, action, replacing);
     const float* const of_move =
-        HUMAN_MOVE[move > 0 && move < int(std::size(HUMAN_MOVE)) ? move : 0];
-    const float* const of_species = HUMAN_SPECIES[actor];
-    float out = of_move[0] + HUMAN_SPECIES[next][0];
+        learnt.move[move > 0 && move < int(std::size(HUMAN_MOVE)) ? move : 0];
+    const float* const of_species = learnt.species[actor];
+    float out = of_move[0] + learnt.species[next][0];
     for (int i = 0; i < INPUTS; ++i)
-      out += x[i] * HUMAN_DIRECT[i];
+      out += x[i] * learnt.direct[i];
     for (size_t h = 0; h < HIDDEN; ++h)
     {
-      const float* const weights = HUMAN_HIDDEN[h];
-      float sum = HUMAN_BIAS[h];
+      const float* const weights = learnt.hidden[h];
+      float sum = learnt.bias[h];
       for (int i = 0; i < INPUTS; ++i)
         sum += x[i] * weights[i];
       for (size_t i = 0; i < MOVE; ++i)
         sum += of_move[i + 1] * weights[INPUTS + i];
       for (size_t i = 0; i < SPECIES_SIZE; ++i)
         sum += of_species[i + 1] * weights[INPUTS + MOVE + i];
-      out += std::max(0.0f, sum) * HUMAN_OUT[h];
+      out += std::max(0.0f, sum) * learnt.out[h];
     }
     return out;
   };
@@ -1676,7 +1767,7 @@ std::vector<float> HumanOdds(const State& s, int side, const std::vector<Actions
     const PairInputs x = DescribePair(s, side, lines[i], best - glance[i]);
     float sum = look_up(0, lines[i][0]) + look_up(1, lines[i][1]);
     for (int k = 0; k < PAIR_INPUTS; ++k)
-      sum += x[k] * HUMAN_PAIR[k];
+      sum += x[k] * learnt.pair[k];
     odds.push_back(sum);
   }
   const float top = *std::max_element(odds.begin(), odds.end());
@@ -1701,7 +1792,8 @@ std::vector<size_t> Highest(const std::vector<float>& values, size_t count)
   return out;
 }
 
-// Who may come in for whoever fell, and what the field is worth then.
+// Who may come in for whoever fell, and what the field is worth then: as it stands, and where the
+// format asks for it after a good turn of both sides.
 void Replacements(const State& state, int side, std::array<bool, 2> needed,
                   std::vector<Actions>* options, std::vector<float>* scores)
 {
@@ -1736,7 +1828,10 @@ void Replacements(const State& state, int side, std::array<bool, 2> needed,
       if (b.kind == Action::Kind::Switch)
         EnterBattle(&after, side, 1, b.to);
       options->push_back({a, b});
-      scores->push_back(side == 0 ? Judge(after, 0) : -Judge(after, 0));
+      float score = Judge(after, 0);
+      if (const float look = Tune(state.format).replace_look; look > 0)
+        score += look * (LookFurther(after, 0) - score);
+      scores->push_back(side == 0 ? score : -score);
     }
   }
 }
@@ -1744,14 +1839,14 @@ void Replacements(const State& state, int side, std::array<bool, 2> needed,
 // Of these scores, one of the best: a little worse is taken now and then, much worse never. Among
 // the good ones it prefers what people would do.
 size_t Pick(const std::vector<float>& scores, float temperature, Random* random,
-            const std::vector<float>* odds = nullptr)
+            const std::vector<float>* odds = nullptr, float human = 0)
 {
   const float best = *std::max_element(scores.begin(), scores.end());
   std::vector<float> weights;
   float total = 0;
   for (size_t i = 0; i < scores.size(); ++i)
   {
-    const float like = odds ? std::pow((*odds)[i] + 1e-4f, WEIGHTS.human) : 1.0f;
+    const float like = odds ? std::pow((*odds)[i] + 1e-4f, human) : 1.0f;
     weights.push_back(std::exp((scores[i] - best) / temperature) * like);
     total += weights.back();
   }
@@ -1817,7 +1912,7 @@ bool IsAttack(int move_id)
          std::find(std::begin(SPECIAL), std::end(SPECIAL), move_id) != std::end(SPECIAL);
 }
 
-void FillUnknown(Mon* mon, int level)
+void FillUnknown(Mon* mon, int level, Format format)
 {
   if (mon->species <= 0 || mon->species >= int(std::size(SPECIES)))
     return;
@@ -1853,10 +1948,23 @@ void FillUnknown(Mon* mon, int level)
       }
     }
   };
-  for (const Typical& typical : species.typical)
+  const Typical* usual = species.typical.data();
+  if (format == Format::DoublesOu && DoublesOu::TYPICAL[mon->species][0].move)
   {
-    if (typical.move)
-      add(typical.move, typical.type);
+    usual = DoublesOu::TYPICAL[mon->species];
+    // A Hidden Power that was seen does not tell its type.
+    const auto hidden =
+        std::find_if(usual, usual + 4, [](const Typical& t) { return t.move == 237; });
+    for (MoveSlot& slot : mon->moves)
+    {
+      if (slot.id == 237 && slot.type == 0 && hidden != usual + 4)
+        slot.type = hidden->type;
+    }
+  }
+  for (int i = 0; i < 4; ++i)
+  {
+    if (usual[i].move)
+      add(usual[i].move, usual[i].type);
   }
   // A plain attack of each of its types for what is still open.
   constexpr int PLAIN[17] = {216, 280, 65,  188, 89, 157, 224, 247, 231,
@@ -1866,9 +1974,10 @@ void FillUnknown(Mon* mon, int level)
   add(182, 0);  // Protect
 }
 
-Actions ChooseMoves(const State& state, std::uint32_t seed)
+Actions ChooseMoves(const State& state, std::uint32_t seed, std::vector<Line>* weighed)
 {
   Random random(seed);
+  const Weights& tune = Tune(state.format);
   const std::vector<Actions> all_own = Pairs(state, 0), all_other = Pairs(state, 1);
   const Actions nothing{};
   // Each side's good lines, first against nothing, then against what the other may well do.
@@ -1897,12 +2006,12 @@ Actions ChooseMoves(const State& state, std::uint32_t seed)
   };
   std::vector<Actions> guess = lines(all_own, gather(Highest(glance_own, 3), Highest(odds_own, 2)));
   const std::vector<size_t> other =
-      gather(Highest(Glance(state, 1, all_other, guess), size_t(5 * WEIGHTS.width)),
-             Highest(odds_other, size_t(4 * WEIGHTS.width)));
+      gather(Highest(Glance(state, 1, all_other, guess), size_t(5 * tune.width)),
+             Highest(odds_other, size_t(4 * tune.width)));
   guess = lines(all_other, other);
   const std::vector<size_t> own =
-      gather(Highest(Glance(state, 0, all_own, guess), size_t(6 * WEIGHTS.width)),
-             Highest(odds_own, size_t(3 * WEIGHTS.width)));
+      gather(Highest(Glance(state, 0, all_own, guess), size_t(6 * tune.width)),
+             Highest(odds_own, size_t(3 * tune.width)));
 
   // These lines are played out one turn more.
   std::vector<std::vector<float>> value;
@@ -1913,8 +2022,8 @@ Actions ChooseMoves(const State& state, std::uint32_t seed)
     {
       const Turn turn(state, all_own[a], all_other[b]);
       float worth = turn.Value();
-      if (WEIGHTS.second_turn > 0)
-        worth += WEIGHTS.second_turn * (LookFurther(turn.Next(), turn.Bonus()) - worth);
+      if (tune.second_turn > 0)
+        worth += tune.second_turn * (LookFurther(turn.Next(), turn.Bonus()) - worth);
       value.back().push_back(worth);
     }
   }
@@ -1930,16 +2039,19 @@ Actions ChooseMoves(const State& state, std::uint32_t seed)
     float score = 0;
     for (size_t j = 0; j < other.size(); ++j)
     {
-      score += value[i][j] * ((1 - WEIGHTS.people) * mix_other[j] +
-                              WEIGHTS.people * odds_other[other[j]] / likely);
+      score += value[i][j] * ((1 - tune.people) * mix_other[j] +
+                              tune.people * odds_other[other[j]] / likely);
     }
     scores.push_back(score + 0.05f * mix_own[i]);
     odds.push_back(odds_own[own[i]]);
+    if (weighed)
+      weighed->push_back({all_own[own[i]], scores.back(), odds.back()});
   }
-  return all_own[own[Pick(scores, WEIGHTS.temperature, &random, &odds)]];
+  return all_own[own[Pick(scores, tune.temperature, &random, &odds, tune.human)]];
 }
 
-Actions ChooseSwitches(const State& state, std::array<bool, 2> needed, std::uint32_t seed)
+Actions ChooseSwitches(const State& state, std::array<bool, 2> needed, std::uint32_t seed,
+                       std::vector<Line>* weighed)
 {
   Random random(seed);
   std::vector<Actions> options;
@@ -1948,12 +2060,96 @@ Actions ChooseSwitches(const State& state, std::array<bool, 2> needed, std::uint
   if (options.empty())
     return {};
   const std::vector<float> odds = HumanOdds(state, 0, options, scores, true);
-  return options[Pick(scores, 0.03f, &random, &odds)];
+  for (size_t i = 0; weighed && i < options.size(); ++i)
+    weighed->push_back({options[i], scores[i], odds[i]});
+  return options[Pick(scores, 0.03f, &random, &odds, Tune(state.format).human)];
+}
+
+namespace
+{
+// Whether somebody had these six in the games it learnt the leads from.
+bool IsKnownSix(const std::array<Mon, 6>& mons)
+{
+  std::array<int, 6> species{};
+  for (size_t i = 0; i < 6; ++i)
+    species[i] = mons[i].species;
+  std::sort(species.begin(), species.end());
+  std::uint32_t mark = 2166136261u;
+  for (const int id : species)
+    mark = (mark ^ std::uint32_t(id)) * 16777619u;
+  return std::binary_search(std::begin(DoublesOu::KNOWN_SIXES), std::end(DoublesOu::KNOWN_SIXES),
+                            mark);
+}
+
+// The two in front where all six battle: what people lead with, and against a team that is known
+// also what does well against it.
+std::array<int, 2> ChooseLeads(const State& state, std::uint32_t seed)
+{
+  Random random(seed);
+  const Weights& tune = Tune(state.format);
+  const auto& own = state.sides[0].mons;
+  const auto& foes = state.sides[1].mons;
+  const bool known =
+      std::any_of(foes.begin(), foes.end(), [](const Mon& mon) { return mon.species != 0; });
+  const LeadTable lead = known ? JudgeLeads(state) : LeadTable{};
+  const float trust = IsKnownSix(own) ? tune.leads : tune.leads_unknown;
+  std::vector<std::array<int, 2>> options;
+  std::vector<float> scores;
+  for (int a = 0; a < 6; ++a)
+  {
+    for (int b = a + 1; b < 6; ++b)
+    {
+      if (!own[a].species || !own[b].species)
+        continue;
+      const float* const x = DoublesOu::LEADS[own[a].species];
+      const float* const y = DoublesOu::LEADS[own[b].species];
+      const float people = x[0] + y[0] + x[1] * y[1] + x[2] * y[2] - x[3] * y[3] - x[4] * y[4];
+      options.push_back({a, b});
+      scores.push_back(trust * people + tune.team_engine * lead[a][b]);
+    }
+  }
+  if (options.empty())
+    return {0, 1};
+  return options[Pick(scores, 1.0f, &random)];
+}
+}  // namespace
+
+std::array<int, 6> ChooseOrder(const State& state, std::uint32_t seed)
+{
+  std::array<int, 6> order{};
+  int count = 0;
+  const auto add = [&](int index) {
+    if (std::find(order.begin(), order.begin() + count, index) == order.begin() + count)
+      order[count++] = index;
+  };
+  const auto& own = state.sides[0].mons;
+  const auto there = [&](int index) { return own[index].species != 0; };
+  if (AllSixBattle(state.format))
+  {
+    for (const int pick : ChooseLeads(state, seed))
+      add(pick);
+  }
+  else if (std::count_if(own.begin(), own.end(), [](const Mon& m) { return m.species != 0; }) >= 4)
+  {
+    for (const int pick : ChooseTeam(state, seed))
+      add(pick);
+  }
+  // Whoever is left in the order of the party, empty places last.
+  for (const bool wanted : {true, false})
+  {
+    for (int i = 0; i < 6; ++i)
+    {
+      if (there(i) == wanted)
+        add(i);
+    }
+  }
+  return order;
 }
 
 std::array<int, 4> ChooseTeam(const State& state, std::uint32_t seed)
 {
   Random random(seed);
+  const Weights& tune = Tune(state.format);
   const LeadTable lead = JudgeLeads(state);
   // What people think of a Pokemon as a lead and in the back against this team.
   constexpr int SIZE = 4, PARTNERS = 2, LEADS = PARTNERS + SIZE, BACK = LEADS + SIZE,
@@ -1996,7 +2192,7 @@ std::array<int, 4> ChooseTeam(const State& state, std::uint32_t seed)
                                0.1f * (lead[a][c] + lead[a][d] + lead[b][c] + lead[b][d]);
           const float people = human(a, true) + human(b, true) + human(c, false) +
                                human(d, false) + partners(a, b);
-          scores.push_back(WEIGHTS.team * people + WEIGHTS.team_engine * engine);
+          scores.push_back(tune.team * people + tune.team_engine * engine);
         }
       }
     }

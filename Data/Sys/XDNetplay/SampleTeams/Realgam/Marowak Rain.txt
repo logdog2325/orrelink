@@ -1,0 +1,55 @@
+Kyogre @ Lum Berry
+Ability: Drizzle
+EVs: 244 HP / 108 Def / 92 SpA / 60 SpD / 4 Spe
+Modest Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Calm Mind
+- Protect
+
+Latias @ Chesto Berry
+Ability: Levitate
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Dragon Claw
+- Reflect
+- Protect
+
+Lugia @ Leftovers
+Ability: Pressure
+EVs: 188 HP / 216 Atk / 104 Spe
+Jolly Nature
+- Aeroblast
+- Substitute
+- Toxic
+- Protect
+
+Marowak (M) @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 176 Atk / 80 Spe
+Adamant Nature
+- Earthquake
+- Perish Song
+- Rock Tomb
+- Protect
+
+Snorlax (M) @ Quick Claw
+Ability: Thick Fat
+EVs: 252 Atk / 252 Def / 4 Spe
+Adamant Nature
+- Body Slam
+- Self-Destruct
+- Shadow Ball
+- Protect
+
+Ludicolo (F) @ Cheri Berry
+Ability: Swift Swim
+EVs: 252 HP / 160 SpA / 96 Spe
+Calm Nature
+- Hydro Pump
+- Leech Seed
+- Fake Out
+- Protect

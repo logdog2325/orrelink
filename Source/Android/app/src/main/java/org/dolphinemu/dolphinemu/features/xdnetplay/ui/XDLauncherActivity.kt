@@ -64,6 +64,7 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
     private var controllerMapped by mutableStateOf(false)
     private var biosLinkReady by mutableStateOf(false)
     private var statusMessage by mutableStateOf<String?>(null)
+    private var watchRefusal by mutableStateOf<String?>(null)
 
     // Cosmetic battle-style selectors (host side). The option tables live in
     // native code (BattleCustomizer) and are fetched once directories are
@@ -95,6 +96,9 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
     private var practiceName by mutableStateOf(PRACTICE_DEFAULT_NAME)
     private var practiceModelId by mutableStateOf(PRACTICE_DEFAULT_MODEL)
     private var practiceTeam by mutableStateOf("")
+
+    // "Watch a battle" (native Main/XDNetplay/Watch* keys).
+    private var watchSetup by mutableStateOf(WatchSetup())
 
     /** True from the moment "Search for Match" is tapped until it joins, hosts or gives up. */
     private var searching by mutableStateOf(false)
@@ -344,6 +348,11 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
                     onResetPracticeOpponent = {
                         setPracticeOpponent(PRACTICE_DEFAULT_NAME, PRACTICE_DEFAULT_MODEL, "")
                     },
+                    onWatchBattle = { bootWatch() },
+                    watchRefusal = watchRefusal,
+                    onOpenWatch = { watchRefusal = null },
+                    watchSetup = watchSetup,
+                    onWatchSetupChanged = { storeWatchSetup(it) },
                     modelOptions = modelOptions,
                     musicOptions = musicOptions,
                     venueOptions = venueOptions,
@@ -509,27 +518,40 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
      * core picks its team and sets this boot's ports; its refusal is shown and nothing boots.
      */
     private fun bootPractice() {
-        if (NetplayManager.activeSession?.isClosed == false) {
-            statusMessage = "A netplay room is open. Close it to practice."
-            return
-        }
+        statusMessage = bootBotBattle(
+            "A netplay room is open. Close it to practice.", BattleStyleBridge::preparePracticeBoot
+        ) ?: LINK_TIP
+    }
+
+    /** The same with the bot on both GBAs. */
+    private fun bootWatch() {
+        watchRefusal = bootBotBattle(
+            "A netplay room is open. Close it to watch a battle.",
+            BattleStyleBridge::prepareWatchBoot
+        )
+    }
+
+    /** Returns why nothing was booted, or null. */
+    private fun bootBotBattle(roomOpen: String, prepare: () -> String?): String? {
+        if (NetplayManager.activeSession?.isClosed == false) return roomOpen
         val xd = GameFileCacheManager.getGameFileByGameId(XD_GAME_ID)
-        if (xd == null) {
-            statusMessage = "Pokémon XD not found. Choose the folder with your ISO first."
-            return
-        }
+            ?: return "Pokémon XD not found. Choose the folder with your ISO first."
         // Both GBAs need the Emerald ROM, and the saved ports must be the solo ones.
-        if (!ensureGbaConfig()) {
-            statusMessage = "Choose your Emerald ROM in set-up first."
-            return
-        }
-        val refusal = BattleStyleBridge.preparePracticeBoot()
-        if (refusal != null) {
-            statusMessage = refusal
-            return
-        }
-        statusMessage = LINK_TIP
+        if (!ensureGbaConfig()) return "Choose your Emerald ROM in set-up first."
+        prepare()?.let { return it }
         EmulationActivity.launch(this, xd.getPath(), false)
+        return null
+    }
+
+    private fun storeWatchSetup(setup: WatchSetup) {
+        watchSetup = setup
+        StringSetting.MAIN_XD_WATCH_TEAM_1.setString(NativeConfig.LAYER_BASE, setup.team1)
+        StringSetting.MAIN_XD_WATCH_TEAM_2.setString(NativeConfig.LAYER_BASE, setup.team2)
+        IntSetting.MAIN_XD_WATCH_MODEL_1.setInt(NativeConfig.LAYER_BASE, setup.model1)
+        IntSetting.MAIN_XD_WATCH_MODEL_2.setInt(NativeConfig.LAYER_BASE, setup.model2)
+        IntSetting.MAIN_XD_WATCH_MUSIC.setInt(NativeConfig.LAYER_BASE, setup.music)
+        IntSetting.MAIN_XD_WATCH_VENUE.setInt(NativeConfig.LAYER_BASE, setup.venue)
+        NativeConfig.save(NativeConfig.LAYER_BASE)
     }
 
     private fun setPracticeOpponent(name: String, modelId: Int, team: String) {
@@ -695,6 +717,14 @@ class XDLauncherActivity : AppCompatActivity(), ThemeProvider {
         practiceName = StringSetting.MAIN_XD_PRACTICE_NAME.string
         practiceModelId = IntSetting.MAIN_XD_PRACTICE_MODEL.int
         practiceTeam = StringSetting.MAIN_XD_PRACTICE_TEAM.string
+        watchSetup = WatchSetup(
+            team1 = StringSetting.MAIN_XD_WATCH_TEAM_1.string,
+            team2 = StringSetting.MAIN_XD_WATCH_TEAM_2.string,
+            model1 = IntSetting.MAIN_XD_WATCH_MODEL_1.int,
+            model2 = IntSetting.MAIN_XD_WATCH_MODEL_2.int,
+            music = IntSetting.MAIN_XD_WATCH_MUSIC.int,
+            venue = IntSetting.MAIN_XD_WATCH_VENUE.int
+        )
         migrateContentPaths()
         emeraldRomSet = ensureGbaConfig()
         xdGameFound = GameFileCacheManager.getGameFileByGameId(XD_GAME_ID) != null

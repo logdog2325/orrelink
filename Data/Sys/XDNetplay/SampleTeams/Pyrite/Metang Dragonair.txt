@@ -1,0 +1,62 @@
+Vigoroth @ Choice Band
+Ability: Vital Spirit
+Level: 50
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Shadow Ball
+- Brick Break
+
+Dragonair @ White Herb
+Ability: Shed Skin
+Level: 50
+EVs: 148 HP / 252 SpA / 108 Spe
+Modest Nature
+IVs: 0 Atk
+- Fire Blast
+- Ice Beam
+- Thunderbolt
+- Protect
+
+Metang @ Lum Berry
+Ability: Clear Body
+Level: 50
+EVs: 252 HP / 252 Atk / 4 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Marshtomp @ Leftovers
+Ability: Torrent
+Level: 50
+EVs: 252 HP / 84 Atk / 128 SpA / 44 SpD
+Quiet Nature
+- Hydro Pump
+- Earthquake
+- Icy Wind
+- Protect
+
+Haunter @ Bright Powder
+Ability: Levitate
+Level: 50
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Swagger
+- Protect
+
+Kadabra @ Cheri Berry
+Ability: Inner Focus
+Level: 50
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Psychic
+- Fire Punch
+- Thunder Punch
+- Protect

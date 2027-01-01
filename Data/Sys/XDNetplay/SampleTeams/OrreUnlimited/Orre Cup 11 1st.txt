@@ -1,0 +1,57 @@
+Snorlax @ Quick Claw
+Ability: Thick Fat
+EVs: 216 Atk / 252 Def / 40 Spe
+Adamant Nature
+- Body Slam
+- Shadow Ball
+- Protect
+- Self-Destruct
+
+Mewtwo @ Lum Berry
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Ice Beam
+- Thunderbolt
+- Protect
+- Substitute
+
+Lugia @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 4 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Icy Wind
+- Toxic
+- Protect
+- Substitute
+
+Shedinja @ Rawst Berry
+Ability: Wonder Guard
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Shadow Ball
+- Toxic
+- Protect
+- Baton Pass
+
+Kyogre @ White Herb
+Ability: Drizzle
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Ice Beam
+- Protect
+- Thunder
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpD
+- Earthquake
+- Hidden Power [Ghost]
+- Protect
+- Swords Dance

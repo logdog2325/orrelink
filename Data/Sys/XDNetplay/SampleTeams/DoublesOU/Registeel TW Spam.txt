@@ -1,0 +1,56 @@
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 216 SpD / 40 Spe
+Calm Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Thunder Wave
+- Protect
+
+Registeel @ Leftovers
+Ability: Clear Body
+EVs: 252 HP / 80 Def / 176 SpD
+Careful Nature
+- Seismic Toss
+- Thunder Wave
+- Counter
+- Protect
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 64 HP / 176 Atk / 252 Def / 16 Spe
+Adamant Nature
+IVs: 30 SpD / 30 Spe
+- Body Slam
+- Earthquake
+- Hidden Power [Bug]
+- Brick Break
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 248 HP / 244 SpA / 16 Spe
+Calm Nature
+- Calm Mind
+- Hydro Pump
+- Ice Beam
+- Protect
+
+Heracross @ Leftovers
+Ability: Guts
+EVs: 248 HP / 56 Atk / 188 SpD / 16 Spe
+Adamant Nature
+- Megahorn
+- Hidden Power [Rock]
+- Brick Break
+- Protect
+
+Arcanine @ Leftovers
+Ability: Intimidate
+EVs: 252 HP / 180 SpA / 76 Spe
+Modest Nature
+IVs: 3 Atk / 30 SpA
+- Fire Blast
+- Hidden Power [Electric]
+- Charm
+- Protect

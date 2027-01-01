@@ -1,0 +1,56 @@
+Seaking (M) @ Choice Band
+Ability: Swift Swim
+EVs: 4 HP / 252 Atk / 108 Def / 146 Spe
+Adamant Nature
+- Megahorn
+- Hydro Pump
+- Horn Drill
+- Icy Wind
+
+Lugia @ Lum Berry
+Ability: Pressure
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Aeroblast
+- Icy Wind
+- Light Screen
+- Protect
+
+Kyogre @ Wiki Berry
+Ability: Drizzle
+EVs: 172 HP / 248 Def / 16 SpA / 72 Spe
+Modest Nature
+IVs: 0 Atk
+- Waterfall
+- Ice Beam
+- Calm Mind
+- Protect
+
+Snorlax (F) @ Leftovers
+Ability: Thick Fat
+EVs: 76 HP / 160 Atk / 252 Def / 20 Spe
+Adamant Nature
+- Body Slam
+- Shadow Ball
+- Protect
+- Self-Destruct
+
+Latios @ Salac Berry
+Ability: Levitate
+EVs: 6 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunder
+- Ice Beam
+- Helping Hand
+- Protect
+
+Mewtwo @ Petaya Berry
+Ability: Pressure
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunder
+- Psychic
+- Ice Beam
+- Substitute

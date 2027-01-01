@@ -1,0 +1,65 @@
+Charizard (M) @ Salac Berry
+Ability: Blaze
+Level: 50
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+IVs: 28 HP / 30 Atk / 30 Def / 30 SpA / 30 SpD
+- Substitute
+- Belly Drum
+- Hidden Power [Flying]
+- Earthquake
+
+Clefable (F) @ Lum Berry
+Ability: Cute Charm
+Level: 50
+EVs: 252 HP / 200 Def / 56 SpD
+Calm Nature
+IVs: 0 Atk
+- Follow Me
+- Encore
+- Icy Wind
+- Protect
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+Level: 50
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+IVs: 30 Def / 30 SpD
+- Double-Edge
+- Earthquake
+- Return
+- Hidden Power [Ghost]
+
+Misdreavus (M) @ Leftovers
+Ability: Levitate
+Level: 50
+EVs: 196 HP / 188 Def / 124 SpD
+Calm Nature
+IVs: 2 Atk / 30 SpA
+- Imprison
+- Thunderbolt
+- Hidden Power [Grass]
+- Protect
+
+Starmie @ Sitrus Berry
+Ability: Natural Cure
+Level: 50
+EVs: 4 HP / 4 Def / 252 SpA / 4 SpD / 244 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Psychic
+- Ice Beam
+- Hydro Pump
+
+Gyarados (F) @ White Herb
+Ability: Intimidate
+Level: 50
+EVs: 80 HP / 232 Atk / 24 Def / 172 Spe
+Jolly Nature
+IVs: 30 HP / 30 Atk / 30 Def / 30 SpA / 30 SpD
+- Dragon Dance
+- Hidden Power [Flying]
+- Earthquake
+- Protect

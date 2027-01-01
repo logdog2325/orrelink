@@ -1,0 +1,54 @@
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 36 Def / 220 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Thunder Wave
+- Protect
+
+Tyranitar @ White Herb
+Ability: Sand Stream
+EVs: 248 HP / 252 Atk / 8 Spe
+Adamant Nature
+- Hidden Power [Rock]
+- Earthquake
+- Brick Break
+- Protect
+
+Gyarados @ White Herb
+Ability: Intimidate
+EVs: 104 HP / 216 Atk / 188 Spe
+Adamant Nature
+- Dragon Dance
+- Earthquake
+- Hidden Power [Rock]
+- Protect
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 140 Atk / 80 Def / 36 SpD
+Adamant Nature
+- Earthquake
+- Icy Wind
+- Hidden Power [Bug]
+- Protect
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Ancient Power
+- Hidden Power [Flying]
+
+Metagross @ Leftovers
+Ability: Clear Body
+EVs: 168 HP / 252 Atk / 88 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Agility
+- Protect

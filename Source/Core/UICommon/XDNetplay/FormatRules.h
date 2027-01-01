@@ -27,8 +27,9 @@
 //                        to a build without this feature. Chosen explicitly;
 //                        the key's default is Orre Colosseum.
 //     1 = Orre Colosseum the canon in-game ruleset of XD's Orre Colosseum.
-//     2 = OU             the community "$XD OU Fixes" patch set (bring 6 pick
-//                        4 and its mechanics fixes). No party-legality layer:
+//     2 = OU             the community "$XD OU Fixes" patch set.
+//                        XD's own rules screen decides the rest: singles with
+//                        all six unless changed. No party-legality layer:
 //                        like Free it validates nothing here; picking it makes
 //                        the host session run with the Sys-bundled OU Fixes
 //                        code enabled (BattleCustomizer derives the cheats

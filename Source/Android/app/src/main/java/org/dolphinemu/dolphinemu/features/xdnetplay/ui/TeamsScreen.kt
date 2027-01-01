@@ -39,12 +39,19 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
 
-/** One entry of the list: a team the player saved, or ([author] set) a bundled sample. */
+/**
+ * One entry of the list: a team the player saved, or ([author] set) a bundled sample.
+ * [rulesFormat] is the format it is judged by: the current one, or for a sample team from the
+ * list of another format the format it was made for.
+ */
 private data class ListedTeam(
     val name: String,
     val text: String,
+    val rulesFormat: Int,
     val author: String? = null,
-    val source: String = ""
+    val source: String = "",
+    /** The forum thread of a sample team's list, "" for none. */
+    val thread: String = ""
 ) {
     val key get() = (if (author == null) "own:" else "sample:") + name
 }
@@ -53,9 +60,23 @@ private data class ListedTeam(
 @Composable
 fun TeamsPage(formatId: Int, onUseTeam: (String) -> Unit, onOpenSaves: () -> Unit) {
     var saved by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
-    val teams = remember(saved) {
-        saved.map { ListedTeam(it, SaveImportBridge.loadSavedTeam(it)) } +
-            TeamsBridge.sampleTeams.map { ListedTeam(it.name, it.text, it.author, it.source) }
+    // One list of sample teams at a time: the format's own until the player picks another, and
+    // again after a change of format.
+    val ownList = TeamsBridge.sampleTeamsFormat(formatId)
+    var shownList by remember(formatId) { mutableStateOf(ownList) }
+    // The lists that hold teams, and the one on show.
+    val lists = remember(shownList) {
+        TeamsBridge.sampleTeamFormats.filter {
+            it == shownList || TeamsBridge.sampleTeams(it).isNotEmpty()
+        }
+    }
+    val teams = remember(saved, formatId, shownList) {
+        val thread = TeamsBridge.sampleTeamsThread(shownList)
+        val sampleRules = if (shownList == ownList) formatId else shownList
+        saved.map { ListedTeam(it, SaveImportBridge.loadSavedTeam(it), formatId) } +
+            TeamsBridge.sampleTeams(shownList).map {
+                ListedTeam(it.name, it.text, sampleRules, it.author, it.source, thread)
+            }
     }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = teams.find { it.key == selectedKey }
@@ -68,15 +89,17 @@ fun TeamsPage(formatId: Int, onUseTeam: (String) -> Unit, onOpenSaves: () -> Uni
             TeamList(
                 teams = teams,
                 selectedKey = selectedKey,
-                formatId = formatId,
+                lists = lists,
+                shownList = shownList,
+                onShowList = { shownList = it },
                 onSelect = { selectedKey = if (!wide && selectedKey == it.key) null else it.key },
-                onNew = { editing = ListedTeam("", "") },
+                onNew = { editing = ListedTeam("", "", formatId) },
                 onOpenSaves = onOpenSaves,
                 modifier = modifier,
                 below = { team ->
                     if (!wide && team.key == selectedKey) {
                         TeamPanel(
-                            team, formatId, onUseTeam,
+                            team, onUseTeam,
                             onEdit = { editing = team }, onDelete = { deleting = team }
                         )
                     }
@@ -91,7 +114,7 @@ fun TeamsPage(formatId: Int, onUseTeam: (String) -> Unit, onOpenSaves: () -> Uni
                 ) {
                     if (selected != null) {
                         TeamPanel(
-                            selected, formatId, onUseTeam,
+                            selected, onUseTeam,
                             onEdit = { editing = selected }, onDelete = { deleting = selected }
                         )
                     } else {
@@ -109,7 +132,6 @@ fun TeamsPage(formatId: Int, onUseTeam: (String) -> Unit, onOpenSaves: () -> Uni
     editing?.let { team ->
         TeamTextDialog(
             team = team,
-            formatId = formatId,
             taken = saved,
             onDismiss = { editing = null },
             onSaved = { name ->
@@ -140,7 +162,9 @@ fun TeamsPage(formatId: Int, onUseTeam: (String) -> Unit, onOpenSaves: () -> Uni
 private fun TeamList(
     teams: List<ListedTeam>,
     selectedKey: String?,
-    formatId: Int,
+    lists: List<Int>,
+    shownList: Int,
+    onShowList: (Int) -> Unit,
     onSelect: (ListedTeam) -> Unit,
     onNew: () -> Unit,
     onOpenSaves: () -> Unit,
@@ -148,6 +172,8 @@ private fun TeamList(
     below: @Composable (ListedTeam) -> Unit
 ) {
     val own = teams.filter { it.author == null }
+    val samples = teams.filter { it.author != null }
+    val shownName = FormatBridge.displayName(shownList)
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,12 +186,31 @@ private fun TeamList(
             item { Text("None yet. Tap New team, or edit a sample team.", fontSize = 14.sp) }
         }
         items(own, key = { it.key }) { team ->
-            TeamRow(team, team.key == selectedKey, formatId, onSelect)
+            TeamRow(team, team.key == selectedKey, onSelect)
             below(team)
         }
-        item { Text("Sample teams for Orre Colosseum", color = XDColors.TextDim, fontSize = 14.sp) }
-        items(teams.filter { it.author != null }, key = { it.key }) { team ->
-            TeamRow(team, team.key == selectedKey, formatId, onSelect)
+        // No heading over a list that holds nothing, unless there is another list to go to.
+        if (lists.size > 1) {
+            item {
+                FormatDropdown(
+                    label = "Sample teams for",
+                    formats = lists.map { it to FormatBridge.displayName(it) },
+                    selectedId = shownList,
+                    fallbackId = shownList,
+                    onSelected = onShowList,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (samples.isEmpty()) {
+                item { Text("None for $shownName.", fontSize = 14.sp) }
+            }
+        } else if (samples.isNotEmpty()) {
+            item {
+                Text("Sample teams for $shownName", color = XDColors.TextDim, fontSize = 14.sp)
+            }
+        }
+        items(samples, key = { it.key }) { team ->
+            TeamRow(team, team.key == selectedKey, onSelect)
             below(team)
         }
     }
@@ -175,9 +220,9 @@ private fun TeamList(
 private fun TeamRow(
     team: ListedTeam,
     selected: Boolean,
-    formatId: Int,
     onSelect: (ListedTeam) -> Unit
 ) {
+    val formatId = team.rulesFormat
     val view = remember(team.text, formatId) { TeamsBridge.describe(team.text, formatId) }
     MenuRow(
         title = team.name,
@@ -210,11 +255,11 @@ private fun RuleLine(view: TeamsBridge.Team, formatId: Int) {
 @Composable
 private fun TeamPanel(
     team: ListedTeam,
-    formatId: Int,
     onUseTeam: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val formatId = team.rulesFormat
     val view = remember(team.text, formatId) { TeamsBridge.describe(team.text, formatId) }
     val links = LocalUriHandler.current
     SeaPanel(team.name) {
@@ -223,9 +268,11 @@ private fun TeamPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("by ${team.author}", color = XDColors.TextDim, fontSize = 14.sp)
                 // A device without a browser throws here.
-                TextButton(onClick = {
-                    runCatching { links.openUri(TeamsBridge.sampleTeamsThread) }
-                }) { Text("Smogon thread") }
+                if (team.thread.isNotEmpty()) {
+                    TextButton(onClick = { runCatching { links.openUri(team.thread) } }) {
+                        Text(if ("smogon.com" in team.thread) "Smogon thread" else "Source page")
+                    }
+                }
                 if (team.source.isNotEmpty()) {
                     TextButton(onClick = { runCatching { links.openUri(team.source) } }) {
                         Text("Original")
@@ -274,11 +321,11 @@ private fun TeamPanel(
 @Composable
 private fun TeamTextDialog(
     team: ListedTeam,
-    formatId: Int,
     taken: List<String>,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit
 ) {
+    val formatId = team.rulesFormat
     var name by rememberSaveable { mutableStateOf(team.name) }
     var text by rememberSaveable { mutableStateOf(team.text) }
     var failed by remember { mutableStateOf(false) }

@@ -1,0 +1,57 @@
+Gengar @ Cheri Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hypnosis
+- Fire Punch
+- Ice Punch
+- Destiny Bond
+
+Zapdos @ Chesto Berry
+Ability: Pressure
+EVs: 156 HP / 100 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Thunder Wave
+- Rest
+
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 252 HP / 252 SpA / 4 Spe
+Modest Nature
+IVs: 0 Atk
+- Calm Mind
+- Surf
+- Ice Beam
+- Rest
+
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 116 HP / 252 Atk / 140 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Rock Slide
+
+Heracross @ Salac Berry
+Ability: Swarm
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Substitute
+- Megahorn
+- Rock Slide
+- Swords Dance
+
+Latios @ Lum Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Recover
+- Calm Mind
+- Dragon Claw
+- Thunderbolt

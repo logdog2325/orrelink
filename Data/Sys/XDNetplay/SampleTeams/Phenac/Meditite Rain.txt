@@ -1,0 +1,62 @@
+Meditite @ Salac Berry
+Ability: Pure Power
+Level: 50
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Fake Out
+- Brick Break
+- Reversal
+- Endure
+
+Voltorb @ Petaya Berry
+Ability: Static
+Level: 50
+EVs: 4 Atk / 252 SpA / 252 Spe
+Hasty Nature
+- Thunderbolt
+- Explosion
+- Rain Dance
+- Protect
+
+Omanyte @ Bright Powder
+Ability: Swift Swim
+Level: 50
+EVs: 28 HP / 252 SpA / 228 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Waterfall
+- Hidden Power [Grass]
+- Surf
+- Protect
+
+Horsea @ Mystic Water
+Ability: Swift Swim
+Level: 50
+EVs: 4 HP / 252 SpA / 252 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Waterfall
+- Hidden Power [Grass]
+- Surf
+- Protect
+
+Clamperl @ Deep Sea Tooth
+Ability: Shell Armor
+Level: 50
+EVs: 252 HP / 252 SpA / 4 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Waterfall
+- Hidden Power [Grass]
+- Surf
+- Protect
+
+Cubone @ Thick Club
+Ability: Lightning Rod
+Level: 50
+EVs: 252 HP / 252 Atk / 4 Spe
+Adamant Nature
+- Earthquake
+- Ancient Power
+- Bonemerang
+- Protect

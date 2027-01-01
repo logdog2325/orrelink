@@ -1,0 +1,54 @@
+Mewtwo @ White Herb
+Ability: Pressure
+EVs: 184 HP / 56 Atk / 16 Def / 252 Spe
+Hasty Nature
+- Self-Destruct
+- Psychic
+- Thunder
+- Reflect
+
+Lugia @ Lum Berry
+Ability: Pressure
+EVs: 120 HP / 40 Atk / 96 SpA / 252 Spe
+Jolly Nature
+- Aeroblast
+- Recover
+- Ice Beam
+- Light Screen
+
+Ho-Oh @ Leftovers
+Ability: Pressure
+EVs: 192 HP / 16 Def / 48 SpA / 252 Spe
+Hasty Nature
+- Sacred Fire
+- Double-Edge
+- Substitute
+- Protect
+
+Groudon @ Salac Berry
+Ability: Drought
+EVs: 136 HP / 16 Atk / 164 SpD / 192 Spe
+Adamant Nature
+- Earthquake
+- Rock Tomb
+- Hidden Power [Ghost]
+- Swords Dance
+
+Kyogre @ Cheri Berry
+Ability: Drizzle
+EVs: 104 HP / 56 Def / 96 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Thunderbolt
+- Calm Mind
+- Protect
+
+Rayquaza @ Liechi Berry
+Ability: Air Lock
+EVs: 128 HP / 16 Def / 112 SpD / 252 Spe
+Hasty Nature
+- Dragon Claw
+- Overheat
+- Extreme Speed
+- Protect

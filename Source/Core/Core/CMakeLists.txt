@@ -759,6 +759,7 @@ if(USE_MGBA)
     XDPractice/PracticeBot.h
     XDPractice/PracticeBotData.inc
     XDPractice/PracticeHumanData.inc
+    XDPractice/PracticeHumanDataDoublesOu.inc
     XDPractice/PracticeMode.cpp
     XDPractice/PracticeMode.h
     XDPractice/PracticeSession.cpp

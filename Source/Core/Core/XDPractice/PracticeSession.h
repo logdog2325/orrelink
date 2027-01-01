@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include "Core/XDPractice/PracticeBot.h"
@@ -23,7 +25,8 @@
 //   every word XD reads  Answer(); replaces the four bytes when they answer that question
 //   every time the GBA
 //   asks for its buttons Tap(), once it runs the program XD sent it (before that, press nothing)
-// Field(), Word(), Answer() and Tap() belong to one thread. Think() may overlap Field() only.
+// Field(), Word(), Answer() and Tap() belong to one thread. Think() may overlap Tap(), and Field()
+// unless EndsBattle() says so.
 namespace XDNetplay::Bot
 {
 // Reads one byte of XD's memory (0x80000000 and up).
@@ -43,8 +46,9 @@ struct TeamMon
 };
 
 int DexNumber(int species);
-// Whether a word a GBA sent is a choice: [move slot or party index, target, 1 = fight or 2 = switch,
-// 0]. The same GBA also reports held buttons (0xAA first) and acknowledges questions.
+// Whether a word a GBA sent is a choice: [move slot or party index, target, 1 = fight, 2 = switch
+// or 3 = give up, 0]. The same GBA also reports held buttons (0xAA first) and acknowledges
+// questions.
 bool IsChoice(const std::uint8_t* word);
 // Whether a word is the GBA's pick of `count` Pokemon to bring: a half-byte each, the low one first.
 bool IsPick(const std::uint8_t* word, int count);
@@ -59,17 +63,75 @@ enum class Key : std::uint8_t
   Down,
   Left,
   Right,
+  Start,
 };
+
+// A question for a choice as XD sends it, before anything is made of it.
+struct Asked
+{
+  // One of the bot's own. Their order is the one of the battle, whose numbers a switch names.
+  struct Member
+  {
+    int place = 0;  // in the save
+    int hp = 0;
+    int item = 0;  // as the GBA games number them
+    std::array<int, 4> moves{};
+    std::array<int, 4> pp{};
+  };
+  enum class Place : std::uint8_t
+  {
+    Bench,
+    Fainted,
+    InBattle,
+    ComingIn,  // the partner has just been told to switch to it
+  };
+  // What stands on a position: GBA 1's, then GBA 2's, but for the one asked about.
+  struct Position
+  {
+    int species = 0;
+    int max_hp = 0;
+  };
+
+  bool doubles = false;
+  int slot = 0;            // which of its two positions is asked, 0 in singles
+  bool replacing = false;  // somebody has to come in
+  int species = 0;         // of the one that is asked about, GBA number
+  std::vector<Member> party;
+  std::array<Place, 6> places{};
+  // Why a move of the one that is asked about cannot be chosen: 0 = it can, 5 = Choice Band,
+  // 6 = no PP or no move.
+  std::array<int, 4> blocked{};
+  bool only_struggle = false;
+  bool trapped = false;
+  std::vector<Position> positions;
+};
+// The length in bytes of the question that starts with these, or 0 when it is none. Needs 8 bytes.
+size_t QuestionSize(std::span<const std::uint8_t> block);
+std::optional<Asked> ReadQuestion(std::span<const std::uint8_t> block);
 // The bot's view of one of its own, at full health.
 Mon OwnMon(const TeamMon& mon);
+
+// What the bot weighed for an answer, for a log. The bot's own side is the first of `state`.
+struct Thought
+{
+  State state;
+  int turn = 0;
+  bool replacing = false;
+  std::vector<Line> lines;  // the best first
+  Actions chosen;
+};
 
 class Session
 {
 public:
   // `foes`: the species of the other side's team as far as they are known, GBA numbers.
-  Session(std::vector<TeamMon> team, std::vector<int> foes, std::uint32_t seed);
+  // `gba`: which of the two in the battle the bot plays, 1 or 2.
+  Session(std::vector<TeamMon> team, std::vector<int> foes, std::uint32_t seed,
+          Format format = Format::OrreColosseum, int gba = 2);
 
   void Field(const ReadByte& read);
+  // Whether the next Field() forgets the battle, and with it what Think() may be writing.
+  bool EndsBattle(const ReadByte& read) const;
   bool Word(const std::uint8_t* word, const ReadByte& read);
   void Think();
   bool Answer(std::uint8_t* word);
@@ -77,8 +139,13 @@ public:
   bool IsAsked() const { return m_asked || m_picking > 0; }
   Key Tap(std::uint64_t milliseconds);
 
-  // Party indexes in the order the bot would bring them, all of the team.
-  std::vector<int> ChooseOrder(std::uint32_t seed) const;
+  // Keeps what Think() weighed until it is taken. Not while it thinks.
+  void KeepThoughts() { m_keeps_thoughts = true; }
+  std::optional<Thought> TakeThought() { return std::exchange(m_thought, std::nullopt); }
+
+  // Party indexes in the order the bot would bring them, all of the team. In Doubles OU XD never
+  // asks: the team is then written to the save in this order, the leads first.
+  std::vector<int> ChooseOrder(std::uint32_t seed, bool singles = false) const;
 
   // For logs and tests.
   const State& GetState() const { return m_question.state; }
@@ -131,23 +198,36 @@ private:
   };
   struct Question
   {
+    Asked asked;
+    std::vector<int> members;  // of asked.party: the index in the team
     State state;
     std::array<bool, 2> needed{};
-    bool switching = false;
     bool open = false;
-    int slot = 0;
     int turn = 0;
-    bool doubles = true;
     std::uint32_t seed = 0;
   };
 
+  bool IsOwn(int position) const { return position / 2 == m_side; }
   void Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read);
   void Settle();
+  void StartBlock();
   bool Ask(const ReadByte& read);
+  std::vector<int> FindMembers(const Asked& asked) const;
+  Key TapPick(std::uint64_t waited) const;
+  Key TapReplacement(size_t step) const;
+  // The first move the GBA lets the bot use for the question, or -1.
+  int FirstUsableMove() const;
+  bool Replace(std::uint8_t* word) const;
+  void GiveLegal(std::uint8_t* word) const;
+  // The single battles' engine is called in these two places only.
+  Action ChooseSingle(const Question& question, std::vector<Line>* weighed) const;
+  std::vector<int> OrderSingle(std::uint32_t seed) const;
 
   std::vector<TeamMon> m_team;
   std::vector<int> m_foes;
   std::uint32_t m_seed;
+  Format m_format;
+  int m_side;  // 0 = GBA 1, 1 = GBA 2; XD numbers positions and targets in this order
   int m_turn = 0;
   int m_answered = 0;
   int m_left_to_gba = 0;
@@ -169,17 +249,21 @@ private:
   std::optional<Actions> m_plan;
   int m_plan_turn = -1;
   bool m_plan_switching = false;
-  // XD's wish for a team: how many Pokemon, 0 = none open.
+  bool m_keeps_thoughts = false;
+  std::optional<Thought> m_thought;
+  // XD's wish for a team: how many Pokemon it gets, 0 = none open, and how many may be entered.
   bool m_pick_next = false;
   int m_picking = 0;
+  int m_pick_least = 0, m_pick_most = 0;
+  bool m_pick_singles = false;
   int m_picked = 0;   // on the GBA so far
   int m_reports = 0;  // that the GBA sent about it
+  bool m_taken_back = false;  // the last of them
   int m_picks_made = 0;
   // For Tap(): whether XD waits for a choice, and when what it waits for last changed.
   bool m_asked = false;
   int m_waits = 0;
   int m_tapped_wait = -1;
   std::uint64_t m_tap_since = 0;
-  int m_sent_switch = -1;  // party index the first position switches to this turn
 };
 }  // namespace XDNetplay::Bot

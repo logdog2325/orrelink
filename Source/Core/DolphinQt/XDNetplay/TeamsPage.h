@@ -50,6 +50,8 @@ public:
   // party. `party` is the save's species in order.
   static QString TeamInUse(const std::vector<int>& party);
   void SetParty(std::vector<int> party);
+  // The next Refresh shows the sample teams of the current format again.
+  void ShowCurrentSamples();
 
 signals:
   void Back();
@@ -86,6 +88,7 @@ private:
 
   static std::string LoadText(const Key& key);
   static QString StoredKey(const Key& key);
+  static int RulesFormat(const Key& key);
 
   QStackedWidget* m_pages;
 
@@ -105,6 +108,10 @@ private:
   std::vector<Key> m_keys;
   Key m_selected;
   std::vector<int> m_party;
+  // The format the list was last built for, and the format whose sample teams it shows. The
+  // player can look at another list; a change of format goes back to its own.
+  int m_seen_format = -1;
+  int m_sample_format = 0;
 
   // One team
   QLabel* m_team_title;

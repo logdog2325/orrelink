@@ -316,8 +316,8 @@ bool Core::Start(u64 gc_ticks)
 
     if (NetPlay::IsNetPlayRunning())
       m_save_path = NetPlay::GetGBASavePath(m_device_number);
-    else if (XDPracticeMode::IsBot(m_device_number))
-      m_save_path = XDPracticeMode::GetSavePath();  // the player's own saves stay out of it
+    else if (XDPracticeMode::IsActive())
+      m_save_path = XDPracticeMode::GetSavePath(m_device_number);  // never the player's own files
     else
       m_save_path = GetSavePath(m_rom_path, m_device_number);
     if (!m_save_path.empty() && !LoadSave(m_save_path.c_str()))

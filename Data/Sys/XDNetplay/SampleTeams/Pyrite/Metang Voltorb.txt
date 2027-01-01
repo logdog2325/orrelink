@@ -1,0 +1,61 @@
+Metang @ Lum Berry
+Ability: Clear Body
+Level: 50
+EVs: 60 HP / 196 Atk / 252 Spe
+Jolly Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Haunter @ White Herb
+Ability: Levitate
+Level: 50
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Shadow Ball
+- Explosion
+- Swagger
+- Protect
+
+Kadabra @ Bright Powder
+Ability: Synchronize
+Level: 50
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Fire Punch
+- Psychic
+- Encore
+- Protect
+
+Vigoroth @ Choice Band
+Ability: Vital Spirit
+Level: 50
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Return
+- Shadow Ball
+- Earthquake
+- Double-Edge
+
+Lombre @ Leftovers
+Ability: Swift Swim
+Level: 50
+EVs: 124 HP / 4 Def / 236 SpA / 12 SpD / 132 Spe
+Modest Nature
+IVs: 3 Atk / 30 SpA
+- Hydro Pump
+- Hidden Power [Electric]
+- Icy Wind
+- Protect
+
+Voltorb @ Magnet
+Ability: Static
+Level: 50
+EVs: 4 HP / 164 Atk / 4 SpA / 116 SpD / 220 Spe
+Hasty Nature
+- Light Screen
+- Rain Dance
+- Explosion
+- Thunderbolt

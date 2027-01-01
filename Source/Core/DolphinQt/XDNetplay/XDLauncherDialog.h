@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <QDialog>
@@ -123,9 +124,17 @@ private:
 
   void OnBootSolo();
   void OnBootPractice();
+  // The page of "Watch a battle", and the boot behind its button.
+  void OnWatchBattle();
+  // Practice and watched battles: checks that one can start, lets `prepare` arm it and boots XD.
+  // The two messages are for a game or a room that is in the way.
+  void BootBotBattle(bool (*prepare)(std::string* error), const QString& game_running,
+                     const QString& room_open);
+  std::string DiscPath() const;
+  void OnEndBattle();
+  void SetWatching(bool watching);
   void OnChangePracticeOpponent();
   void RefreshPracticeRow();
-  void RestoreMultiPort();
   void OnHost();
   void OnJoin();
   void OnSearchForMatch();
@@ -146,8 +155,13 @@ private:
   OrreStyle::MenuRow* m_settings_row;
   OrreStyle::MenuRow* m_practice_row;
   QPushButton* m_practice_opponent_button;
-  // A practice battle took SI port 1 from a solo Multi set-up; put back when the game ends.
-  bool m_restore_multi_port = false;
+  OrreStyle::MenuRow* m_watch_row;
+  // "End battle", on the row and in a small window that stays over the game. Both are only there
+  // while a watched battle runs.
+  QPushButton* m_end_battle_button;
+  std::unique_ptr<QWidget> m_end_battle_window;
+  // Whether the launcher comes back to the front when the game has stopped.
+  bool m_ended_battle = false;
   OrreStyle::TeamStage* m_stage;
   QLabel* m_team_name;
   QLabel* m_team_verdict;

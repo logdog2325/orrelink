@@ -1,0 +1,56 @@
+Arcanine @ Charcoal
+Ability: Intimidate
+EVs: 240 HP / 84 Def / 8 SpA / 176 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Hidden Power [Grass]
+- Roar
+- Protect
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 252 HP / 112 Def / 144 Spe
+Bold Nature
+IVs: 0 Atk
+- Giga Drain
+- Psychic
+- Calm Mind
+- Reflect
+
+Snorlax @ Leftovers
+Ability: Thick Fat
+EVs: 160 HP / 84 Atk / 252 Def / 12 Spe
+Adamant Nature
+- Return
+- Earthquake
+- Curse
+- Protect
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 232 HP / 68 Def / 68 SpA / 140 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Roar
+- Detect
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 84 Atk / 116 SpA / 44 SpD / 12 Spe
+Quiet Nature
+- Earthquake
+- Hydro Pump
+- Icy Wind
+- Protect
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Ancient Power
+- Hidden Power [Flying]
+- Earthquake
+- Double-Edge

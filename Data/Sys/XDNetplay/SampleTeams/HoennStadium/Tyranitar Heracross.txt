@@ -1,0 +1,55 @@
+Heracross @ Salac Berry
+Ability: Swarm
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+IVs: 30 HP
+- Megahorn
+- Rock Slide
+- Swords Dance
+- Substitute
+
+Metagross @ Choice Band
+Ability: Clear Body
+EVs: 4 HP / 252 Atk / 252 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Explosion
+- Rock Slide
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Roar
+- Substitute
+
+Snorlax @ Quick Claw
+Ability: Thick Fat
+EVs: 252 Atk / 244 Def / 12 Spe
+Adamant Nature
+- Return
+- Shadow Ball
+- Earthquake
+- Self-Destruct
+
+Swampert @ Chesto Berry
+Ability: Torrent
+EVs: 252 HP / 136 SpA / 120 Spe
+Rash Nature
+- Surf
+- Earthquake
+- Ice Beam
+- Rest
+
+Tyranitar @ Lum Berry
+Ability: Sand Stream
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Dragon Dance
+- Rock Slide
+- Earthquake
+- Brick Break

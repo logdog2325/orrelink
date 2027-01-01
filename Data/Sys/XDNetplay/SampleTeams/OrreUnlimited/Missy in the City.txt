@@ -1,0 +1,58 @@
+Jumpluff @ Bright Powder
+Ability: Chlorophyll
+Shiny: Yes
+EVs: 252 HP / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Sleep Powder
+- Encore
+- Protect
+- Sunny Day
+
+Mewtwo @ White Herb
+Ability: Pressure
+Shiny: Yes
+EVs: 48 Atk / 132 SpA / 76 SpD / 252 Spe
+Hasty Nature
+- Ice Beam
+- Protect
+- Thunderbolt
+- Self-Destruct
+
+Groudon @ Lum Berry
+Ability: Drought
+EVs: 56 HP / 252 Atk / 140 SpD / 60 Spe
+Adamant Nature
+- Protect
+- Swords Dance
+- Earthquake
+- Hidden Power [Rock]
+
+Misdreavus @ Leftovers
+Ability: Levitate
+EVs: 252 HP / 88 Atk / 12 Def / 112 SpD / 44 Spe
+Careful Nature
+- Imprison
+- Protect
+- Hidden Power [Grass]
+- Shadow Ball
+
+Exeggutor @ Silk Scarf
+Ability: Chlorophyll
+Shiny: Yes
+EVs: 56 HP / 116 Atk / 128 SpD / 208 Spe
+Adamant Nature
+- Sleep Powder
+- Skill Swap
+- Light Screen
+- Explosion
+
+Kyogre @ Mystic Water
+Ability: Drizzle
+EVs: 160 HP / 96 SpA / 252 SpD
+Calm Nature
+IVs: 0 Atk
+- Hydro Pump
+- Thunder
+- Ice Beam
+- Protect

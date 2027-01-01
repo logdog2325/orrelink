@@ -1,0 +1,64 @@
+Charizard (M) @ Salac Berry
+Ability: Blaze
+Level: 50
+EVs: 24 HP / 252 Atk / 232 Spe
+Jolly Nature
+IVs: 30 HP / 30 Atk / 30 Def / 30 SpA / 30 SpD
+- Substitute
+- Belly Drum
+- Earthquake
+- Hidden Power [Flying]
+
+Gyarados (F) @ White Herb
+Ability: Intimidate
+Level: 50
+EVs: 48 HP / 208 Atk / 252 Spe
+Jolly Nature
+IVs: 30 HP / 30 Atk / 30 Def / 30 SpA / 30 SpD
+- Dragon Dance
+- Earthquake
+- Protect
+- Hidden Power [Flying]
+
+Marowak (M) @ Thick Club
+Ability: Lightning Rod
+Level: 50
+EVs: 132 HP / 132 Atk / 36 Def / 24 SpD / 184 Spe
+Adamant Nature
+IVs: 30 Def / 30 SpD / 30 Spe
+- Bonemerang
+- Earthquake
+- Protect
+- Hidden Power [Rock]
+
+Clefable (F) @ Lum Berry
+Ability: Cute Charm
+Level: 50
+EVs: 252 HP / 132 Def / 124 SpD
+Calm Nature
+IVs: 0 Atk
+- Follow Me
+- Protect
+- Ice Beam
+- Sing
+
+Jolteon (M) @ Cheri Berry
+Ability: Volt Absorb
+Level: 50
+EVs: 252 HP / 140 Def / 24 SpA / 92 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Protect
+- Swagger
+
+Mr. Mime (F) @ Bright Powder
+Ability: Soundproof
+Level: 50
+EVs: 204 HP / 76 Def / 228 Spe
+Timid Nature
+- Encore
+- Fake Out
+- Protect
+- Psychic

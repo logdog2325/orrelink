@@ -1,0 +1,54 @@
+Suicune @ Leftovers
+Ability: Pressure
+EVs: 248 HP / 252 Def / 8 SpD
+Bold Nature
+- Calm Mind
+- Surf
+- Roar
+- Rest
+
+Dugtrio (M) @ Choice Band
+Ability: Arena Trap
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Earthquake
+- Hidden Power [Bug]
+- Aerial Ace
+- Screech
+
+Blissey (F) @ Leftovers
+Ability: Natural Cure
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+IVs: 0 Atk
+- Thunder Wave
+- Seismic Toss
+- Aromatherapy
+- Soft-Boiled
+
+Claydol @ Leftovers
+Ability: Levitate
+EVs: 248 HP / 188 Atk / 72 Def
+Sassy Nature
+- Sunny Day
+- Psychic
+- Rapid Spin
+- Explosion
+
+Snorlax (M) @ Leftovers
+Ability: Thick Fat
+EVs: 204 HP / 72 Atk / 132 Def / 100 SpD
+Careful Nature
+- Curse
+- Return
+- Shadow Ball
+- Rest
+
+Forretress (M) @ Leftovers
+Ability: Sturdy
+EVs: 252 HP / 4 Def / 252 SpD
+Careful Nature
+- Spikes
+- Hidden Power [Ghost]
+- Rapid Spin
+- Rest

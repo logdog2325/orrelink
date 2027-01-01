@@ -58,6 +58,8 @@ add_library(uicommon
   XDNetplay/UpdateCheck.cpp
   XDNetplay/UpdateCheck.h
   XDNetplay/Version.h
+  XDNetplay/WatchBattle.cpp
+  XDNetplay/WatchBattle.h
 )
 
 target_link_libraries(uicommon

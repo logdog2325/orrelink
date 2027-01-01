@@ -431,6 +431,14 @@ const Info<std::string> MAIN_XD_PRACTICE_NAME{{System::Main, "XDNetplay", "Pract
 const Info<int> MAIN_XD_PRACTICE_MODEL{{System::Main, "XDNetplay", "PracticeModel"},
                                        0x2A};  // Robo Groudon
 const Info<std::string> MAIN_XD_PRACTICE_TEAM{{System::Main, "XDNetplay", "PracticeTeam"}, ""};
+const Info<std::string> MAIN_XD_WATCH_TEAM_1{{System::Main, "XDNetplay", "WatchTeam1"}, ""};
+const Info<std::string> MAIN_XD_WATCH_TEAM_2{{System::Main, "XDNetplay", "WatchTeam2"}, ""};
+const Info<int> MAIN_XD_WATCH_MODEL_1{{System::Main, "XDNetplay", "WatchModel1"},
+                                      0x36};  // Chobin
+const Info<int> MAIN_XD_WATCH_MODEL_2{{System::Main, "XDNetplay", "WatchModel2"},
+                                      0x2A};  // Robo Groudon
+const Info<int> MAIN_XD_WATCH_MUSIC{{System::Main, "XDNetplay", "WatchMusic"}, 0};
+const Info<int> MAIN_XD_WATCH_VENUE{{System::Main, "XDNetplay", "WatchVenue"}, 0};
 const Info<int> MAIN_XD_FORMAT{{System::Main, "XDNetplay", "Format"},
                               1};  // FormatRules::FORMAT_ORRE_COLOSSEUM
 const Info<bool> MAIN_XD_MULTI_ENABLED{{System::Main, "XDNetplay", "MultiEnabled"}, true};

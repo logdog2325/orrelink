@@ -1,0 +1,56 @@
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Return
+- Earthquake
+- Hidden Power [Bug]
+- Double-Edge
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 36 Def / 220 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Light Screen
+- Hidden Power [Grass]
+- Protect
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 140 Atk / 80 Def / 36 SpD
+Adamant Nature
+- Earthquake
+- Icy Wind
+- Hidden Power [Bug]
+- Protect
+
+Arcanine @ Leftovers
+Ability: Intimidate
+EVs: 232 HP / 100 SpA / 176 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Hidden Power [Grass]
+- Protect
+- Toxic
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 140 HP / 252 SpA / 116 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Calm Mind
+- Psychic
+- Hidden Power [Fire]
+- Protect
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Ancient Power
+- Hidden Power [Flying]

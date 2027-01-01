@@ -94,7 +94,7 @@ CSIDevice_GBAEmu::CSIDevice_GBAEmu(Core::System& system, SIDevices device, int d
   GBADetectLog::LogEvent(m_device_number, start_tick, "gba-start", started ? "ok" : "failed");
   if (!started && NetPlay::IsNetPlayRunning())
     NetPlay::ReportGbaStartFailure(m_device_number);
-  // The bot's screen would show the player its team and choices.
+  // The bot's screen would show the player its team, and not the choices it really makes.
   if (!XDPracticeMode::IsBot(m_device_number))
     m_gbahost = Host_CreateGBAHost(m_core);
   m_core->SetHost(m_gbahost);
@@ -805,7 +805,7 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
     {
       XDBattleRecorder::OnLinkWrite(m_device_number, buffer + 1);
       if (XDPracticeMode::IsBot(m_device_number))
-        XDPracticeMode::OnLinkWrite(m_system, buffer + 1);
+        XDPracticeMode::OnLinkWrite(m_system, m_device_number, buffer + 1);
     }
     const u8 cmd_class = probing ? 1u : (data_cmd_now ? 2u : 0u);
     const bool class_changed = cmd_class != m_diag_prev_cmd_class;
@@ -880,7 +880,7 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
     if (m_last_cmd == EBufferCommands::CMD_READ_GBA && response_length >= 4 &&
         XDPracticeMode::IsBot(m_device_number))
     {
-      XDPracticeMode::OnLinkRead(m_system, buffer);
+      XDPracticeMode::OnLinkRead(m_system, m_device_number, buffer);
     }
     if (response_length > 0 &&
         (m_last_cmd == EBufferCommands::CMD_READ_GBA ||
@@ -1022,7 +1022,8 @@ DataResponse CSIDevice_GBAEmu::GetData(u32& hi, u32& low)
   if (!NetPlay::IsNetPlayRunning())
   {
     if (XDPracticeMode::IsBot(m_device_number))
-      pad_status.button = XDPracticeMode::GetButtons(m_system, m_battle_locked);
+      pad_status.button =
+          XDPracticeMode::GetButtons(m_system, m_device_number, m_battle_locked);
     else
       pad_status = Pad::GetGBAStatus(m_device_number);
   }

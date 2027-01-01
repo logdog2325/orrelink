@@ -1,0 +1,59 @@
+Gengar @ Salac Berry
+Ability: Levitate
+EVs: 252 HP / 12 Def / 56 SpA / 120 SpD / 68 Spe
+Timid Nature
+IVs: 0 Atk
+- Destiny Bond
+- Fire Punch
+- Ice Punch
+- Sunny Day
+
+Snorlax @ Choice Band
+Ability: Thick Fat
+EVs: 48 HP / 136 Atk / 252 Def / 72 Spe
+Adamant Nature
+- Double-Edge
+- Brick Break
+- Shadow Ball
+- Earthquake
+
+Aerodactyl @ Choice Band
+Ability: Rock Head
+Shiny: Yes
+EVs: 52 HP / 252 Atk / 204 Spe
+Jolly Nature
+- Hidden Power [Rock]
+- Rock Slide
+- Double-Edge
+- Earthquake
+
+Charizard @ Charcoal
+Ability: Blaze
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Sunny Day
+- Hidden Power [Grass]
+- Protect
+
+Exeggutor @ Petaya Berry
+Ability: Chlorophyll
+Shiny: Yes
+EVs: 4 HP / 252 SpA / 252 Spe
+Mild Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Solar Beam
+- Psychic
+- Hidden Power [Fire]
+- Protect
+
+Jolteon @ Magnet
+Ability: Volt Absorb
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Thunderbolt
+- Charm
+- Sunny Day
+- Protect

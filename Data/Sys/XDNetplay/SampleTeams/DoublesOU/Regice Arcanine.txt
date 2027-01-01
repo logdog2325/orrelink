@@ -1,0 +1,58 @@
+Regice @ Leftovers
+Ability: Clear Body
+EVs: 244 HP / 252 SpA / 12 Spe
+Modest Nature
+IVs: 0 Atk
+- Ice Beam
+- Thunderbolt
+- Protect
+- Icy Wind
+
+Arcanine @ Lum Berry
+Ability: Intimidate
+EVs: 252 HP / 12 Def / 32 SpA / 60 SpD / 152 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Fire Blast
+- Charm
+- Hidden Power [Grass]
+- Protect
+
+Zapdos @ Leftovers
+Ability: Pressure
+EVs: 36 Def / 220 SpA / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Thunder Wave
+- Hidden Power [Ice]
+- Protect
+
+Tauros @ Choice Band
+Ability: Intimidate
+Happiness: 0
+EVs: 252 Atk / 4 Def / 252 Spe
+Jolly Nature
+- Double-Edge
+- Frustration
+- Earthquake
+- Hidden Power [Bug]
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 136 HP / 252 SpA / 120 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA / 30 Spe
+- Calm Mind
+- Giga Drain
+- Hidden Power [Fire]
+- Protect
+
+Metagross @ Leftovers
+Ability: Clear Body
+EVs: 168 HP / 252 Atk / 88 Spe
+Adamant Nature
+- Meteor Mash
+- Earthquake
+- Agility
+- Protect

@@ -1,0 +1,62 @@
+Ponyta @ White Herb
+Ability: Flash Fire
+Level: 50
+EVs: 4 Atk / 252 SpA / 252 Spe
+Hasty Nature
+- Quick Attack
+- Protect
+- Hypnosis
+- Overheat
+
+Abra @ Bright Powder
+Ability: Inner Focus
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Modest Nature
+IVs: 0 Atk
+- Psychic
+- Encore
+- Protect
+- Substitute
+
+Pikachu @ Light Ball
+Ability: Static
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 2 Atk / 30 Def
+- Thunderbolt
+- Hidden Power [Ice]
+- Protect
+- Substitute
+
+Staryu @ Lum Berry
+Ability: Natural Cure
+Level: 50
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Hydro Pump
+- Psychic
+- Protect
+- Ice Beam
+
+Gastly @ Silk Scarf
+Ability: Levitate
+Level: 50
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Shadow Ball
+- Explosion
+- Protect
+- Hypnosis
+
+Cubone @ Thick Club
+Ability: Lightning Rod
+Level: 50
+EVs: 252 HP / 252 Atk / 4 Spe
+Adamant Nature
+- Earthquake
+- Ancient Power
+- Protect
+- Bonemerang

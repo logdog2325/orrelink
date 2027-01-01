@@ -209,6 +209,10 @@ struct Selection
 // Reads the four MAIN_XD_STYLE_* config keys.
 Selection ConfigSelection();
 
+// Looks that take the place of the four keys for a watched battle (WatchBattle.h), which also has
+// no battle timer. Until nullopt or EndSession; the keys are never changed by it.
+void SetStartSelection(std::optional<Selection> selection);
+
 // Room-open entry: performs the same scrub as ScrubLeftovers AND marks the
 // netplay session active (IsNetplaySessionActive). Call when the netplay room
 // actually opens -- desktop: NetPlayDialog::show (host and joiner alike);

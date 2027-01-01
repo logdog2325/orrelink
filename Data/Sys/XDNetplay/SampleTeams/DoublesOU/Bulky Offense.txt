@@ -1,0 +1,56 @@
+Arcanine @ White Herb
+Ability: Intimidate
+EVs: 252 HP / 12 Def / 32 SpA / 60 SpD / 152 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Overheat
+- Roar
+- Hidden Power [Grass]
+- Protect
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 84 Atk / 128 SpA / 44 SpD
+Quiet Nature
+- Earthquake
+- Icy Wind
+- Hydro Pump
+- Protect
+
+Celebi @ Leftovers
+Ability: Natural Cure
+EVs: 108 HP / 180 SpA / 220 Spe
+Modest Nature
+IVs: 0 Atk
+- Calm Mind
+- Giga Drain
+- Psychic
+- Recover
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 168 HP / 220 SpA / 120 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Thunderbolt
+- Hidden Power [Grass]
+- Thunder Wave
+- Protect
+
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Double-Edge
+- Earthquake
+- Hidden Power [Ghost]
+- Return
+
+Tyranitar @ Lum Berry
+Ability: Sand Stream
+EVs: 4 HP / 252 Atk / 252 Spe
+Jolly Nature
+- Hidden Power [Rock]
+- Earthquake
+- Dragon Dance
+- Protect

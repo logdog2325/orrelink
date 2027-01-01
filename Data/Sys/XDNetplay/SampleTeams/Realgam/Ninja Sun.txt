@@ -1,0 +1,57 @@
+Groudon @ Persim Berry
+Ability: Drought
+EVs: 152 HP / 252 Atk / 104 Spe
+Adamant Nature
+- Earthquake
+- Hidden Power [Rock]
+- Protect
+- Swords Dance
+
+Lugia @ Choice Band
+Ability: Pressure
+EVs: 140 HP / 252 Atk / 116 Spe
+Jolly Nature
+- Aeroblast
+- Earthquake
+- Shadow Ball
+- Double-Edge
+
+Latios (M) @ Chesto Berry
+Ability: Levitate
+EVs: 4 HP / 252 SpA / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Ice Beam
+- Thunderbolt
+- Swagger
+- Protect
+
+Regice @ Leftovers
+Ability: Clear Body
+EVs: 252 HP / 252 SpA / 4 SpD
+Calm Nature
+IVs: 0 Atk
+- Ice Beam
+- Icy Wind
+- Thunderbolt
+- Protect
+
+Clefable (F) @ Lum Berry
+Ability: Cute Charm
+EVs: 252 HP / 40 Def / 216 SpD
+Calm Nature
+IVs: 0 Atk
+- Icy Wind
+- Follow Me
+- Encore
+- Protect
+
+Ninjask @ White Herb
+Ability: Speed Boost
+EVs: 252 HP / 240 SpD / 16 Spe
+Timid Nature
+IVs: 0 Atk
+- Protect
+- Substitute
+- Swords Dance
+- Baton Pass

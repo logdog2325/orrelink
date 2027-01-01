@@ -1,0 +1,54 @@
+Tauros (M) @ Choice Band
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Double-Edge
+- Return
+- Hidden Power [Ghost]
+- Earthquake
+
+Zapdos @ Lum Berry
+Ability: Pressure
+EVs: 168 HP / 220 SpA / 120 Spe
+Modest Nature
+IVs: 2 Atk / 30 SpA
+- Protect
+- Thunderbolt
+- Substitute
+- Hidden Power [Grass]
+
+Marowak @ Thick Club
+Ability: Lightning Rod
+EVs: 252 HP / 36 Atk / 220 SpD
+Careful Nature
+- Protect
+- Earthquake
+- Substitute
+- Ancient Power
+
+Metagross @ Lum Berry
+Ability: Clear Body
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Protect
+- Meteor Mash
+- Hidden Power [Rock]
+- Earthquake
+
+Gyarados @ Lum Berry
+Ability: Intimidate
+EVs: 252 Atk / 4 SpD / 252 Spe
+Adamant Nature
+- Protect
+- Hidden Power [Flying]
+- Dragon Dance
+- Earthquake
+
+Swampert @ Leftovers
+Ability: Torrent
+EVs: 252 HP / 84 Atk / 128 SpA / 44 SpD
+Quiet Nature
+- Protect
+- Hydro Pump
+- Icy Wind
+- Earthquake
