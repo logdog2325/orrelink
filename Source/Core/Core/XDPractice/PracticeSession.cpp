@@ -20,13 +20,60 @@ constexpr std::uint32_t FLOOR_TURN = 0x804A1740;
 constexpr std::uint32_t FLOOR_PHASE = 0x804A1742;
 constexpr std::uint32_t FLOOR_ATTACKER = 0x804AF524;
 constexpr std::uint32_t FLOOR_TARGET = 0x804AF528;
+// Who is being changed for another one; 0 at the end of a turn.
+constexpr std::uint32_t FLOOR_SWITCH = 0x804AF530;
+// Whose ability or item has just done something that XD tells the players.
+constexpr std::uint32_t FLOOR_ABILITY = 0x804AF53C;
+constexpr std::uint32_t FLOOR_ITEM = 0x804AF540, FLOOR_ITEM_ID = 0x804AF56C;
 // GBA 1's two positions, then GBA 2's.
 constexpr std::array<std::uint32_t, 4> POSITIONS{0x804A3324, 0x804A3BB8, 0x804AA214, 0x804AAAA8};
 constexpr std::uint32_t POSITION_MOVE = 0x648, POSITION_STAGES = 0x7B0;
 constexpr std::uint32_t MOVE_ID = 4, MOVE_RESULT = 0x69;
 constexpr std::uint8_t RESULT_MISSED = 0x45;
 constexpr std::uint32_t MON_HP = 4, MON_LEVEL = 0x11, MON_STATUS = 0x16, MON_MOVES = 0x80,
-                        MON_PP = 0x82;
+                        MON_PP = 0x82, MON_MAX_HP = 0x90, MON_ITEM = 2, MON_TOXIC_TURNS = 0x17,
+                        MON_SLEEP_TURNS = 0x19;
+constexpr std::uint32_t POSITION_ABILITY = 0x80C, POSITION_LOAFS = 0x82C, POSITION_GUARDS = 0x82D;
+
+// Whatever lasts XD keeps in records of 16 bytes: the weather, one for each condition of a side, of
+// a position and of a Pokemon. A length that is drawn at random is there too, but not for players.
+constexpr std::uint32_t CONDITION_SIZE = 16;
+constexpr std::uint32_t FLOOR_WEATHER = 0x804A1730;
+constexpr std::uint32_t SIDE_CONDITIONS = 0x804A1748, SIDE_SIZE = 0x6EF0;
+constexpr std::uint32_t POSITION_CONDITIONS = 0x308, POKEMON_KNOCKED_OFF = 0xC8;
+enum ConditionId
+{
+  Confused = 0x09,
+  Attracted = 0x0A,
+  Wrapped = 0x0E,
+  Recharging = 0x12,
+  HasSubstitute = 0x14,
+  MeanLooked = 0x16,
+  GhostCursed = 0x18,
+  Seeded = 0x1C,
+  Singing = 0x1E,
+  Charging = 0x22,
+  Rooted = 0x25,
+  Drowsy = 0x26,
+  Disabled = 0x29,
+  Encored = 0x2A,
+  Taunted = 0x30,
+  Foreseen = 0x34,
+  Wished = 0x35,
+  FlashFired = 0x3A,
+  KnockedOff = 0x3D,
+  HasReflect = 0x48,
+  HasLightScreen = 0x49,
+  HasSpikes = 0x4A,
+  HasSafeguard = 0x4B,
+  LastingRain = 0x4F,
+  LastingSun = 0x50,
+  LastingSand = 0x51,
+  Hailing = 0x53,
+  Raining = 0x54,
+  Sunny = 0x55,
+  Sandy = 0x56,
+};
 
 // The question XD sends over the link, in words: a header, the side's Pokemon in battle, and what
 // stands on each position.
@@ -34,6 +81,9 @@ constexpr size_t HEADER_WORDS = 9, MON_WORDS = 85, POSITION_WORDS = 6;
 constexpr int FOREVER = 1 << 20;
 constexpr std::uint8_t FIGHT = 1, SWITCH = 2, GIVE_UP = 3;
 constexpr std::uint8_t NO_TARGET = 0xF7, STRUGGLE_TARGET = 0xFF;
+// Now and then the GBA's word for a move has this for a target, left over from the buttons it
+// reported before. XD takes it.
+constexpr std::uint8_t STALE_TARGET = 0xAA;
 
 enum MoveId
 {
@@ -58,11 +108,23 @@ enum MoveId
   Ingrain = 275,
   BrickBreak = 280,
   Aromatherapy = 312,
+  Whirlwind = 18,
+  Roar = 46,
+  Rest = 156,
+  SleepTalk = 214,
+  Present = 217,
+  PainSplit = 220,
+  BatonPass = 226,
+  HiddenPower = 237,
+  Trick = 271,
 };
 constexpr int STRUGGLE = 165;
 // A press and the time until the next one, in milliseconds.
 constexpr std::uint64_t TAP_STEP = 600, TAP_HELD = 150;
-constexpr int NATURAL_CURE = 30, LEVITATE = 26;
+constexpr int DRIZZLE = 2, VOLT_ABSORB = 10, WATER_ABSORB = 11, FLASH_FIRE = 18, INTIMIDATE = 22,
+              SHADOW_TAG = 23, LEVITATE = 26, SYNCHRO = 28, NATURAL_CURE = 30, MAGNET_PULL = 42,
+              SAND_STREAM = 45, PRESSURE = 46, ROCK_HEAD = 69, DROUGHT = 70, ARENA_TRAP = 71;
+constexpr int FOCUS_BAND = 196, LEFTOVERS = 200, SHELL_BELL = 219;
 
 template <size_t N>
 bool OneOf(int id, const int (&list)[N])
@@ -77,6 +139,27 @@ std::uint16_t Read16(const ReadByte& read, std::uint32_t address)
 std::uint32_t Read32(const ReadByte& read, std::uint32_t address)
 {
   return std::uint32_t(Read16(read, address)) << 16 | Read16(read, address + 2);
+}
+
+struct Condition
+{
+  bool on = false;
+  int id = 0;
+  int left = 0;  // turns until it ends, with the one that is asked about
+  int count = 0;
+  int amount = 0;
+  int move = 0;
+};
+Condition ReadCondition(const ReadByte& read, std::uint32_t address)
+{
+  Condition out;
+  out.id = Read16(read, address);
+  out.on = out.id != 0;
+  out.left = std::max(0, read(address + 4) - read(address + 5));
+  out.count = read(address + 6);
+  out.amount = int(Read32(read, address + 8));
+  out.move = Read16(read, address + 12);
+  return out;
 }
 
 // One of the two half-bytes of a byte, the low one for even numbers.
@@ -120,6 +203,16 @@ std::pair<Item, int> ItemOf(int id)
     return {Item::Leftovers, 0};
   case 224:
     return {Item::ThickClub, 0};
+  case 191:
+    return {Item::SoulDew, 0};
+  case 192:
+    return {Item::DeepSeaTooth, 0};
+  case 193:
+    return {Item::DeepSeaScale, 0};
+  case 202:
+    return {Item::LightBall, 0};
+  case 223:
+    return {Item::MetalPowder, 0};
   default:
     break;
   }
@@ -178,8 +271,9 @@ int DexNumber(int species)
 
 bool IsChoice(const std::uint8_t* word)
 {
-  return word[0] < 6 && (word[1] < 4 || word[1] == 0xF7 || word[1] == 0xFF) &&
-         word[2] >= 1 && word[2] <= GIVE_UP && word[3] == 0;
+  const bool is_target = word[1] < 4 || word[1] == NO_TARGET || word[1] == STRUGGLE_TARGET ||
+                         (word[1] == STALE_TARGET && word[2] == FIGHT);
+  return word[0] < 6 && is_target && word[2] >= 1 && word[2] <= GIVE_UP && word[3] == 0;
 }
 
 bool IsPick(const std::uint8_t* word, int count)
@@ -252,7 +346,8 @@ std::optional<Asked> ReadQuestion(std::span<const std::uint8_t> block)
   for (int i = 0; i < 4; ++i)
     out.blocked[i] = Half(block[32 + i / 2], i) & 7;
   out.only_struggle = (block[34] & 1) != 0;
-  out.trapped = (block[35] & 1) != 0;
+  // The other half is who does it.
+  out.trap = Half(block[35], 0);
   for (size_t i = 0; i < out.party.size(); ++i)
   {
     const size_t at = (HEADER_WORDS + MON_WORDS * i) * 4;
@@ -318,13 +413,14 @@ std::vector<int> Session::ChooseOrder(std::uint32_t seed, bool singles) const
   else if (m_team.size() >= 4)
   {
     State state;
+    state.format = m_format;
     for (size_t i = 0; i < m_team.size() && i < 6; ++i)
       state.sides[0].mons[i] = OwnMon(m_team[i]);
     for (size_t i = 0; i < m_foes.size() && i < 6; ++i)
     {
       Mon& foe = state.sides[1].mons[i];
       foe.species = DexNumber(m_foes[i]);
-      FillUnknown(&foe, 100);
+      FillUnknown(&foe, 100, m_format);
     }
     for (const int pick : ChooseTeam(state, seed))
       add(pick);
@@ -461,6 +557,21 @@ Key Session::Tap(std::uint64_t milliseconds)
 void Session::Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read)
 {
   Position& place = m_positions[position];
+  const bool leads = place.species == 0;
+  // Left standing and neither sent away nor passing its place on: by choice.
+  const bool forced = place.passing ||
+                      (m_last.actor >= 0 &&
+                       (m_last.actor == position ?
+                            m_last.move == BatonPass :
+                            m_last.move == Roar || m_last.move == Whirlwind));
+  const bool fell_at_end = place.pokemon != 0 && place.hp <= 0 && place.fell_at_end;
+  if (place.pokemon != 0 && place.hp > 0)
+  {
+    Known& known = KnownOf(position / 2, place.species);
+    known.left_ill = known.status != Healthy;
+    if (!forced)
+      m_sides[position / 2].switched_turn = m_turn;
+  }
   if (IsOwn(position))
   {
     for (size_t i = 0; i < m_team.size(); ++i)
@@ -483,13 +594,45 @@ void Session::Enter(int position, std::uint32_t pokemon, int species, const Read
   place.pokemon = pokemon;
   place.species = species;
   for (std::uint32_t i = 0; i < 4; ++i)
-    place.pp += read(pokemon + 4 + MON_PP + i * 4);
+  {
+    place.move_pp[i] = read(pokemon + 4 + MON_PP + i * 4);
+    place.pp += place.move_pp[i];
+  }
+  place.acted = true;
+  place.came_at_end = fell_at_end;
+  place.attack_stage = read(POSITIONS[position] + POSITION_STAGES);
+  place.weather = Read16(read, FLOOR_WEATHER);
+  Known& known = KnownOf(position / 2, species);
+  if (std::exchange(known.left_ill, false) &&
+      StatusOf(read(pokemon + 4 + MON_STATUS)) == Healthy)
+  {
+    known.ability = NATURAL_CURE;
+  }
 
   if (const Weather weather = WeatherOf(DexNumber(species)); weather != Weather::None)
   {
+    // Of the Pokemon that open the battle the slowest brings its weather last.
+    const float speed = leads ? SpeedOfLead(position, species) : 0;
+    if (leads && m_lead_speed > 0 && speed >= m_lead_speed)
+      return;
+    m_lead_speed = speed;
     m_weather = weather;
     m_weather_until = FOREVER;
   }
+}
+
+// The bot's own is known, the other side's is the usual one.
+float Session::SpeedOfLead(int position, int species) const
+{
+  if (IsOwn(position))
+  {
+    const auto it = std::ranges::find(m_team, species, &TeamMon::species);
+    return it == m_team.end() ? 1.0f : float(std::max(1, it->stats[4]));
+  }
+  Mon mon;
+  mon.species = DexNumber(species);
+  FillUnknown(&mon, 100, m_format);
+  return float(mon.stats[4]);
 }
 
 // What the last move did, once it is over.
@@ -509,12 +652,18 @@ void Session::Settle()
   case SunnyDay:
   case Sandstorm:
   case Hail:
-    m_weather = last.move == RainDance ? Weather::Rain :
-                last.move == SunnyDay  ? Weather::Sun :
-                last.move == Sandstorm ? Weather::Sand :
-                                         Weather::Hail;
+  {
+    const Weather called = last.move == RainDance ? Weather::Rain :
+                           last.move == SunnyDay  ? Weather::Sun :
+                           last.move == Sandstorm ? Weather::Sand :
+                                                    Weather::Hail;
+    // It fails in the same weather, which then ends when it would have, or never.
+    if (called == m_weather && last.turn < m_weather_until)
+      return;
+    m_weather = called;
     m_weather_until = until;
     return;
+  }
   case Reflect:
     side.reflect_until = std::max(side.reflect_until, until);
     return;
@@ -544,6 +693,8 @@ void Session::Settle()
     return;
   case HealBell:
   case Aromatherapy:
+    for (Known& known : m_known[last.actor / 2])
+      known.left_ill = false;
     if (IsOwn(last.actor))
     {
       std::ranges::fill(m_status, Healthy);
@@ -623,9 +774,12 @@ void Session::Field(const ReadByte& read)
     m_sides = {};
     m_seen.clear();
     std::ranges::fill(m_status, Healthy);
+    m_known = {};
+    m_past = {};
     m_last = {};
     m_weather = Weather::None;
     m_weather_until = -1;
+    m_lead_speed = 0;
     m_plan.reset();
     m_plan_turn = -1;
     m_thought.reset();
@@ -644,6 +798,14 @@ void Session::Field(const ReadByte& read)
   {
     Settle();
     m_turn = turn;
+    // Whoever was hurt when the turn ended and has Leftovers would have shown them.
+    for (int i = 0; i < 4; ++i)
+    {
+      Position& place = m_positions[i];
+      if (place.pokemon != 0 && place.hurt && place.hp > 0)
+        KnownOf(i / 2, place.species).no_leftovers = true;
+      place.hurt = place.hp > 0;
+    }
   }
   if (m_last.actor >= 0 &&
       read(POSITIONS[m_last.actor] + POSITION_MOVE + MOVE_RESULT) == RESULT_MISSED)
@@ -710,7 +872,131 @@ void Session::Field(const ReadByte& read)
       }
     }
     place.pp = pp;
+    Follow(i, read);
   }
+}
+
+Session::Known& Session::KnownOf(int side, int species)
+{
+  std::vector<Known>& all = m_known[side];
+  const auto it = std::ranges::find(all, species, &Known::species);
+  return it == all.end() ? all.emplace_back(Known{.species = species}) : *it;
+}
+
+void Session::Follow(int position, const ReadByte& read)
+{
+  Position& place = m_positions[position];
+  Known& known = KnownOf(position / 2, place.species);
+  const std::uint32_t at = POSITIONS[position], data = place.pokemon + 4;
+  // The one opposite in a single battle.
+  const int opposite = position ^ 2;
+  const std::uint32_t attacker = Read32(read, FLOOR_ATTACKER);
+  const std::uint32_t target = Read32(read, FLOOR_TARGET);
+  if (attacker == at)
+    place.acted = true;
+
+  for (std::uint32_t i = 0; i < 4; ++i)
+  {
+    const int pp = read(data + MON_PP + i * 4);
+    const int spent = place.move_pp[i] - pp;
+    place.move_pp[i] = pp;
+    if (spent <= 0 || attacker != at)
+      continue;
+    const int move = Read16(read, data + MON_MOVES + i * 4);
+    const auto it = std::ranges::find(known.moves, move);
+    if (it == known.moves.end())
+    {
+      known.moves.push_back(move);
+      known.spent.push_back(spent);
+    }
+    else
+    {
+      known.spent[it - known.moves.begin()] += spent;
+    }
+    if (spent > 1 && Read16(read, POSITIONS[opposite] + POSITION_ABILITY) == PRESSURE)
+      KnownOf(opposite / 2, m_positions[opposite].species).ability = PRESSURE;
+    known.no_choice_band = known.no_choice_band || (place.used != 0 && place.used != move);
+    place.used = move;
+    place.new_item = place.new_item && move == Trick;
+  }
+  // What Sleep Talk calls costs nothing.
+  if (attacker == at && place.last_move == SleepTalk && m_last.actor == position)
+  {
+    const int move = Read16(read, at + POSITION_MOVE + MOVE_ID);
+    bool is_own = false;
+    for (std::uint32_t i = 0; i < 4; ++i)
+      is_own = is_own || (move != 0 && Read16(read, data + MON_MOVES + i * 4) == move);
+    if (is_own && std::ranges::find(known.moves, move) == known.moves.end())
+    {
+      known.moves.push_back(move);
+      known.spent.push_back(0);
+    }
+  }
+
+  const bool lost = Read16(read, place.pokemon + POKEMON_KNOCKED_OFF) == KnockedOff;
+  const int item = lost ? 0 : Read16(read, data + MON_ITEM);
+  if (place.item >= 0 && place.item != item)
+  {
+    // Eaten, knocked off or traded: seen by everybody.
+    known.item = item;
+    known.no_choice_band = known.no_leftovers = false;
+    place.used = 0;
+    place.new_item = item != 0;
+    place.hurt = false;
+  }
+  place.item = item;
+  const bool item_shows = Read32(read, FLOOR_ITEM) == at;
+  constexpr int TOLD[] = {FOCUS_BAND, LEFTOVERS, SHELL_BELL};
+  if (item_shows && !place.item_told && Read16(read, FLOOR_ITEM_ID) == item && OneOf(item, TOLD))
+    known.item = item;
+  place.item_told = place.item_told && item_shows;
+
+  const int ability = Read16(read, at + POSITION_ABILITY);
+  const bool ability_shows = Read32(read, FLOOR_ABILITY) == at;
+  if (ability_shows && !place.ability_told && ability != ROCK_HEAD)
+    known.ability = ability;
+  place.ability_told = place.ability_told && ability_shows;
+
+  // The one opposite has come in and lowers this one's Attack before it has done anything.
+  const Position& other = m_positions[opposite];
+  const int other_ability = Read16(read, POSITIONS[opposite] + POSITION_ABILITY);
+  const int attack_stage = read(at + POSITION_STAGES);
+  if (attack_stage == place.attack_stage - 1 && attacker == POSITIONS[opposite] &&
+      other.pokemon != 0 && other.last_move == 0 && other_ability == INTIMIDATE)
+  {
+    KnownOf(opposite / 2, other.species).ability = INTIMIDATE;
+  }
+  place.attack_stage = attack_stage;
+
+  const Status status = StatusOf(read(data + MON_STATUS));
+  // Its own move has just done the same to the one opposite.
+  if (known.status == Healthy && (status == Poison || status == Burn || status == Paralysis) &&
+      attacker == at && target == POSITIONS[opposite] && m_last.actor == position &&
+      other.pokemon != 0 && other_ability == SYNCHRO)
+  {
+    KnownOf(opposite / 2, other.species).ability = SYNCHRO;
+  }
+  if (status != Sleep)
+    known.resting = false;
+  else if (known.status != Sleep)
+    known.resting = m_last.actor == position && m_last.move == Rest;
+  known.sleep_turns = status == Sleep ? read(data + MON_SLEEP_TURNS) : 0;
+  known.status = status;
+  known.been_out = true;
+
+  const int hp = Read16(read, data + MON_HP);
+  // Spikes may fell one that comes in: then the turn is over only if it was before.
+  if (hp == 0 && place.hp > 0)
+    place.fell_at_end = Read32(read, FLOOR_SWITCH) != 0 ? place.came_at_end : target == 0;
+  if (hp > place.hp && place.hp > 0 && attacker == POSITIONS[opposite] && target == at &&
+      m_last.actor == opposite && IsAttack(m_last.move) && m_last.move != Present &&
+      (ability == VOLT_ABSORB || ability == WATER_ABSORB))
+  {
+    known.ability = ability;
+  }
+  place.hp = hp;
+  if (hp >= Read16(read, data + MON_MAX_HP))
+    place.hurt = false;
 }
 
 void Session::StartBlock()
@@ -963,7 +1249,7 @@ bool Session::Ask(const ReadByte& read)
     }
     if (told)
     {
-      mon.trapped = mon.trapped || q.asked.trapped;
+      mon.trapped = mon.trapped || q.asked.trap != 0;
       // All that was worked out above leaves nothing, and XD does not say so: XD is right.
       if (!q.asked.only_struggle && std::ranges::none_of(mon.moves, &MoveSlot::usable))
       {
@@ -1006,25 +1292,280 @@ bool Session::Ask(const ReadByte& read)
     for (size_t i = 0; i < (q.asked.doubles ? 2u : 1u); ++i)
       q.needed[i] = int(i) == q.asked.slot || own.active[i] < 0;
   }
+  if (!q.asked.doubles)
+    AskSingles(read);
   m_seed = m_seed * 1664525 + 1013904223;
   q.seed = m_seed;
   q.open = true;
   return true;
 }
 
-// Stands in for the engine of single battles: the one for doubles, with nobody beside.
-Action Session::ChooseSingle(const Question& question, std::vector<Line>* weighed) const
+// The question as the engine of single battles takes it. Nothing goes in that the other player has
+// not shown.
+void Session::AskSingles(const ReadByte& read)
 {
-  return question.asked.replacing ?
-             ChooseSwitches(question.state, {true, false}, question.seed, weighed)[0] :
-             ChooseMoves(question.state, question.seed, weighed)[0];
+  Question& q = m_question;
+  Singles::State& out = q.singles;
+  out.turn = std::max(1, m_turn);
+  out.past = m_past;
+
+  const Condition weather = ReadCondition(read, FLOOR_WEATHER);
+  switch (weather.id)
+  {
+  case LastingRain:
+  case Raining:
+    out.weather = Weather::Rain;
+    break;
+  case LastingSun:
+  case Sunny:
+    out.weather = Weather::Sun;
+    break;
+  case LastingSand:
+  case Sandy:
+    out.weather = Weather::Sand;
+    break;
+  case Hailing:
+    out.weather = Weather::Hail;
+    break;
+  default:
+    break;
+  }
+  if (weather.id >= Hailing)
+    out.weather_turns = weather.left;
+
+  const int own_active = q.state.sides[0].active[0];
+  q.passing = q.asked.replacing && own_active >= 0;
+  for (int s = 0; s < 2; ++s)
+  {
+    const bool is_own = s == 0;
+    const int xd_side = is_own ? m_side : 1 - m_side;
+    const int position = xd_side * 2;
+    const std::uint32_t at = POSITIONS[position];
+    Position& place = m_positions[position];
+    const Side& from = q.state.sides[s];
+    Singles::Side& side = out.sides[s];
+    const auto of_side = [&](int id) {
+      return ReadCondition(read, SIDE_CONDITIONS + std::uint32_t(xd_side) * SIDE_SIZE +
+                                     std::uint32_t(id - HasReflect) * CONDITION_SIZE);
+    };
+    const auto of_place = [&](int id) {
+      return ReadCondition(read, at + POSITION_CONDITIONS +
+                                     std::uint32_t(id - Confused) * CONDITION_SIZE);
+    };
+
+    side.active = from.active[0];
+    side.unseen = from.unseen;
+    side.spikes = std::min(3, of_side(HasSpikes).count);
+    side.reflect = of_side(HasReflect).left;
+    side.light_screen = of_side(HasLightScreen).left;
+    side.safeguard = of_side(HasSafeguard).left;
+    side.wish = std::min(2, of_place(Wished).left);
+    if (const Condition foreseen = of_place(Foreseen); foreseen.on)
+      side.future = foreseen.left + 1;
+    side.switched_last = m_turn > 1 && m_sides[xd_side].switched_turn == m_turn - 1;
+
+    // What the Pokemon that is out has shown by coming in.
+    if (side.active >= 0)
+    {
+      const int ability = Read16(read, at + POSITION_ABILITY);
+      const bool brought =
+          weather.id != place.weather &&
+          ((ability == DRIZZLE && weather.id == LastingRain) ||
+           (ability == DROUGHT && weather.id == LastingSun) ||
+           (ability == SAND_STREAM && weather.id == LastingSand));
+      // XD says what holds the bot's own Pokemon, as the GBA does to a player.
+      constexpr std::array<int, 5> HOLDING{0, 0, SHADOW_TAG, MAGNET_PULL, ARENA_TRAP};
+      const bool holds = !is_own && !q.asked.replacing && ability != 0 &&
+                         size_t(q.asked.trap) < HOLDING.size() &&
+                         HOLDING[q.asked.trap] == ability;
+      if (brought || holds || (ability == FLASH_FIRE && of_place(FlashFired).on))
+      {
+        KnownOf(xd_side, place.species).ability = ability;
+      }
+    }
+
+    const size_t count = is_own ? q.asked.party.size() : std::min<size_t>(m_seen.size(), 6);
+    for (size_t i = 0; i < count; ++i)
+    {
+      const Mon& seen = from.mons[i];
+      const Known& known =
+          KnownOf(xd_side, is_own ? m_team[q.members[i]].species : m_seen[i].species);
+      Singles::Mon& mon = side.mons[i];
+      mon.species = seen.species;
+      mon.hp = seen.hp;
+      mon.max_hp = seen.max_hp;
+      mon.status = seen.status;
+      mon.sleep_turns = mon.status == Sleep ? known.sleep_turns : 0;
+      mon.resting = mon.status == Sleep && known.resting;
+      if (is_own)
+      {
+        const Asked::Member& member = q.asked.party[i];
+        mon.ability = seen.ability;
+        mon.stats = seen.stats;
+        Singles::SetItem(&mon, known.item == 0 ? 0 : member.item);
+        for (size_t m = 0; m < 4; ++m)
+        {
+          const int id = seen.moves[m].id;
+          mon.moves[m] = {id, id == HiddenPower ? seen.moves[m].type : -1, member.pp[m],
+                          id != 0 && member.pp[m] > 0,
+                          std::ranges::find(known.moves, id) != known.moves.end()};
+        }
+        mon.been_out = known.been_out;
+        continue;
+      }
+      mon.ability = known.ability;
+      if (known.item)
+        Singles::SetItem(&mon, *known.item);
+      for (size_t m = 0; m < known.moves.size() && m < 4; ++m)
+      {
+        mon.moves[m].id = known.moves[m];
+        mon.moves[m].pp = std::max(0, Singles::MaxPP(known.moves[m]) - known.spent[m]);
+      }
+      mon.been_out = true;
+      mon.no_choice_band = known.no_choice_band;
+      mon.no_leftovers = known.no_leftovers;
+    }
+
+    if (side.active < 0)
+      continue;
+    Singles::Mon& mon = side.mons[side.active];
+    Singles::Stay& stay = side.stay;
+    stay.boosts = from.mons[side.active].boosts;
+    stay.turns_in = place.first_turn < 0 ? 1 : std::max(1, m_turn - place.first_turn + 1);
+    if (const Condition doll = of_place(HasSubstitute); doll.on)
+    {
+      const int max_hp = std::max<int>(1, Read16(read, place.pokemon + 4 + MON_MAX_HP));
+      // Of the other side's only whether it has been hit shows.
+      if (is_own)
+        stay.substitute = float(doll.amount) / float(max_hp);
+      else
+        stay.substitute = doll.amount < max_hp / 4 ? 0.12f : 0.25f;
+    }
+    stay.confused = of_place(Confused).on;
+    stay.seeded = of_place(Seeded).on;
+    stay.cursed = of_place(GhostCursed).on;
+    stay.attracted = of_place(Attracted).on;
+    stay.flash_fire = of_place(FlashFired).on;
+    stay.held = of_place(MeanLooked).on || of_place(Wrapped).on || of_place(Rooted).on;
+    stay.recharging = of_place(Recharging).on;
+    stay.loafing = read(at + POSITION_LOAFS) != 0;
+    stay.drowsy = of_place(Drowsy).left;
+    stay.charging = of_place(Charging).on ? place.last_move : 0;
+    stay.last_move = place.last_move;
+    stay.guards = read(at + POSITION_GUARDS);
+    stay.encored = of_place(Encored).move;
+    stay.disabled = of_place(Disabled).move;
+    stay.taunted = of_place(Taunted).left;
+    if (const Condition song = of_place(Singing); song.on)
+      stay.perish = song.left + 1;
+    if (mon.status == Toxic)
+      stay.toxic_turns = std::max(0, read(place.pokemon + 4 + MON_TOXIC_TURNS) - 1);
+    stay.new_item = place.new_item;
+    if (!is_own)
+      continue;
+
+    // Word() has forgotten the move by the time that the next one comes in.
+    place.passing = q.passing;
+    // Baton Pass leaves whatever holds, and hands on no more than `held`.
+    if (q.asked.replacing)
+      continue;
+    stay.cannot_leave = q.asked.trap != 0;
+    // XD says what can be chosen, but not that an Encore leaves one move only.
+    std::array<bool, 4> usable{};
+    for (size_t m = 0; m < 4; ++m)
+      usable[m] = mon.moves[m].usable && q.asked.blocked[m] == 0;
+    for (const bool encored : {true, false})
+    {
+      for (size_t m = 0; m < 4; ++m)
+      {
+        mon.moves[m].usable =
+            usable[m] && (!encored || stay.encored == 0 || mon.moves[m].id == stay.encored);
+      }
+      if (std::ranges::any_of(mon.moves, &Singles::MoveSlot::usable))
+        break;
+    }
+    // The answer is checked against these.
+    for (size_t m = 0; m < 4; ++m)
+      q.state.sides[0].mons[side.active].moves[m].usable = mon.moves[m].usable;
+  }
+
+  const Position& own = m_positions[m_side * 2];
+  Position& foe = m_positions[(1 - m_side) * 2];
+  out.foe_to_move = q.passing && out.sides[1].active >= 0 && !foe.acted;
+  out.turn_over = q.asked.replacing && !q.passing && own.fell_at_end;
+  if (!q.asked.replacing)
+  {
+    for (Position& place : m_positions)
+      place.acted = false;
+  }
 }
 
-// Stands in as well: the team as it is.
-std::vector<int> Session::OrderSingle(std::uint32_t) const
+Action Session::ChooseSingle(const Question& question, std::vector<Line>* weighed) const
 {
-  std::vector<int> order(m_team.size());
-  std::iota(order.begin(), order.end(), 0);
+  const auto convert = [](const Singles::Action& action) {
+    switch (action.kind)
+    {
+    case Singles::Action::Kind::Move:
+      return Action{Action::Kind::Move, action.move};
+    case Singles::Action::Kind::Switch:
+      return Action{.kind = Action::Kind::Switch, .to = action.to};
+    default:
+      return Action{};  // the GBA's own answer is right
+    }
+  };
+  std::vector<Singles::Line> lines;
+  std::vector<Singles::Line>* const wanted = weighed ? &lines : nullptr;
+  const Singles::Action found =
+      question.asked.replacing ?
+          Singles::ChooseReplacement(question.singles, question.seed, question.passing,
+                                     Singles::ROUNDS, wanted) :
+          Singles::ChooseMove(question.singles, question.seed, Singles::ROUNDS, wanted);
+  for (const Singles::Line& line : lines)
+    weighed->push_back({{convert(line.action)}, line.score, line.people});
+  return convert(found);
+}
+
+// Keeps the bot's own choice for a turn, see Singles::Past.
+void Session::Remember(const std::uint8_t* word)
+{
+  const Question& q = m_question;
+  const Singles::Side& own = q.singles.sides[0];
+  const Singles::Side& foe = q.singles.sides[1];
+  if (q.asked.doubles || q.asked.replacing || own.active < 0 || foe.active < 0)
+    return;
+  Singles::Past past{own.mons[own.active].species, foe.mons[foe.active].species, 0, 0};
+  if (word[2] == FIGHT && word[0] < 4 && word[1] != STRUGGLE_TARGET)
+    past.move = own.mons[own.active].moves[word[0]].id;
+  else if (word[2] == SWITCH && word[0] < 6)
+    past.to = own.mons[word[0]].species;
+  m_past[size_t(q.turn) % m_past.size()] = past;
+}
+
+std::vector<int> Session::OrderSingle(std::uint32_t seed) const
+{
+  Singles::State state;
+  for (size_t i = 0; i < m_team.size() && i < 6; ++i)
+  {
+    const Mon from = OwnMon(m_team[i]);
+    Singles::Mon& mon = state.sides[0].mons[i];
+    mon.species = from.species;
+    mon.hp = from.hp;
+    mon.max_hp = from.max_hp;
+    mon.ability = from.ability;
+    mon.stats = from.stats;
+    Singles::SetItem(&mon, m_team[i].item);
+    for (size_t m = 0; m < 4; ++m)
+    {
+      const int id = from.moves[m].id;
+      mon.moves[m] = {id, id == HiddenPower ? from.moves[m].type : -1};
+    }
+  }
+  std::vector<int> order;
+  for (const int index : Singles::ChooseOrder(state, seed))
+  {
+    if (size_t(index) < m_team.size())
+      order.push_back(index);
+  }
   return order;
 }
 
@@ -1068,6 +1609,9 @@ bool Session::Replace(std::uint8_t* word) const
   const Side& own = q.state.sides[0];
   if (action.kind == Action::Kind::Switch)
   {
+    // A plan made for both positions did not know yet what holds the second one.
+    if (q.asked.trap != 0 && !q.asked.replacing)
+      return false;
     const int first_bench = q.asked.doubles ? 2 : 1;
     if (action.to < first_bench || action.to >= 6 || own.mons[action.to].hp <= 0 ||
         q.asked.places[action.to] == Asked::Place::ComingIn)
@@ -1163,12 +1707,22 @@ bool Session::Answer(std::uint8_t* word)
     ++m_waits;
   }
   Question& q = m_question;
-  bool replaced = std::exchange(q.open, false) && Replace(word);
+  const bool open = std::exchange(q.open, false);
+  bool replaced = open && Replace(word);
+  if (!replaced && word[1] == STALE_TARGET)
+  {
+    const auto& party = q.asked.party;
+    const bool aims = q.asked.doubles && size_t(q.asked.slot) < party.size() && word[0] < 4 &&
+                      TakesTarget(party[q.asked.slot].moves[word[0]]);
+    word[1] = aims ? std::uint8_t((1 - m_side) * 2) : NO_TARGET;
+  }
   if (!replaced && word[2] == GIVE_UP)
   {
     GiveLegal(word);
     replaced = word[2] != GIVE_UP;
   }
+  if (open)
+    Remember(word);
   ++(replaced ? m_answered : m_left_to_gba);
   return replaced;
 }

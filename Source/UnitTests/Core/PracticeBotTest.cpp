@@ -316,6 +316,8 @@ TEST(PracticeBot, LinkWords)
   EXPECT_TRUE(choice({3, 0xF7, 1, 0}));
   EXPECT_TRUE(choice({2, 0, 2, 0}));
   EXPECT_FALSE(choice({0, 0, 0, 0}));
+  EXPECT_TRUE(choice({0, 0xAA, 1, 0}));
+  EXPECT_FALSE(choice({1, 0xAA, 2, 0}));
   EXPECT_FALSE(choice({0xAA, 0, 1, 0}));
   EXPECT_FALSE(choice({0, 0, 0, 1}));
 
@@ -409,14 +411,14 @@ TEST(PracticeBot, OrreColosseumIsUnchanged)
       {1, 0, 0, 0, 1, 0, 0, 0, 3, 2, 3, 0, 5},
       {1, 0, 0, 0, 1, 1, 0, 0, 2, 3, 5, 0, 4},
       {2, 0, 0, 3, 1, 0, 0, 0, 3, 0, 3, 2, 4},
-      {1, 1, 0, 0, 1, 3, 0, 0, 2, 3, 4, 0, 1},
+      {1, 0, 1, 0, 2, 0, 0, 2, 2, 3, 4, 0, 1},
       {2, 0, 0, 3, 1, 1, 0, 0, 3, 3, 4, 0, 5},
       {1, 1, 0, 0, 1, 2, 0, 0, 2, 3, 4, 0, 2},
       {1, 2, 0, 0, 1, 0, 0, 0, 3, 1, 4, 0, 2},
       {1, 1, 1, 0, 2, 0, 0, 2, 2, 0, 1, 2, 4},
       {1, 0, 0, 0, 1, 0, 0, 0, 3, 2, 4, 0, 1},
-      {1, 0, 0, 0, 1, 3, 0, 0, 3, 3, 4, 0, 5},
-      {1, 2, 0, 0, 2, 0, 0, 3, 3, 3, 4, 0, 2},
+      {1, 0, 0, 0, 1, 2, 0, 0, 3, 3, 4, 0, 5},
+      {1, 3, 0, 0, 2, 0, 0, 3, 3, 3, 4, 0, 2},
       {2, 0, 0, 3, 1, 0, 1, 0, 2, 1, 4, 0, 3},
       {1, 2, 0, 0, 2, 0, 0, 2, 2, 2, 4, 3, 5},
       {1, 0, 0, 0, 1, 0, 1, 0, 2, 0, 5, 1, 4},
@@ -1192,7 +1194,7 @@ TEST(PracticeBot, ReadsASinglesQuestion)
   EXPECT_EQ(asked->places[1], Asked::Place::Fainted);
   EXPECT_EQ(asked->places[2], Asked::Place::Bench);
   EXPECT_EQ(asked->blocked, (std::array<int, 4>{0, 5, 5, 6}));
-  EXPECT_TRUE(asked->trapped);
+  EXPECT_EQ(asked->trap, 1);
   EXPECT_FALSE(asked->only_struggle);
   block.pop_back();
   EXPECT_FALSE(ReadQuestion(block).has_value());
@@ -1225,6 +1227,633 @@ TEST(PracticeBot, AnswersInASingleBattle)
   EXPECT_EQ(ask({360, 320, 400, 260, 520, 330}, false, {0x66, 0x66, 1, 1}, {0, 0, 3, 0}),
             (Word4{0, 0xFF, 1, 0}));
   EXPECT_EQ(ask({0, 0, 0, 0, 520, 0}, true, {}, {0, 0, 3, 0}), (Word4{4, 0, 2, 0}));
+}
+
+// A single battle as it goes on in XD's memory, with the bot on GBA 2.
+struct SingleBattle
+{
+  static constexpr std::uint32_t FLOOR = 0x804A1730;
+  static constexpr int FOE = 0, OWN = 2;  // positions
+
+  FakeXd xd;
+  std::vector<TeamMon> team = Team();
+  std::vector<int> hp;  // of the bot's own
+  Session session;
+
+  SingleBattle() : session(Team(), {SALAMENCE, GENGAR, ZAPDOS, SWAMPERT, SNORLAX}, 5, Format::Ou)
+  {
+    for (const TeamMon& mon : team)
+      hp.push_back(mon.max_hp);
+    Start(SALAMENCE, 330, 22, 200, {332, 89, 157, 182});
+  }
+  static std::uint32_t At(int position) { return position == FOE ? 0x804A3324 : 0x804AA214; }
+  static std::uint32_t Data(int position) { return 0x80500004 + std::uint32_t(position) * 0x1000; }
+  void Field() { session.Field(xd.Reader()); }
+
+  // Another battle, against this one.
+  void Start(int foe, int foe_hp, int ability, int item, const std::array<int, 4>& moves)
+  {
+    xd = {};
+    Field();
+    xd.Put16(FLOOR + 0x10, 1);
+    xd.Put16(FLOOR + 0x12, 1);
+    Put(OWN, team[0].species, hp[0], team[0].max_hp, 29, 0, team[0].moves);
+    Put(FOE, foe, foe_hp, foe_hp, ability, item, moves);
+    Field();
+  }
+  void Put(int position, int species, int now, int most, int ability, int item,
+           const std::array<int, 4>& moves)
+  {
+    const std::uint32_t data = Data(position);
+    for (std::uint32_t at = data; at < data + 0x100; ++at)
+      xd.bytes[at] = 0;
+    for (std::uint32_t at = At(position) + 0x308; at < At(position) + 0x860; ++at)
+      xd.bytes[at] = 0;
+    xd.Mon(position, species, now, moves);
+    xd.Put16(data + 0x90, most);
+    xd.Put16(data + 2, item);
+    xd.Put16(At(position) + 0x80C, ability);
+  }
+  void Hp(int position, int value)
+  {
+    xd.Put16(Data(position) + 4, value);
+    if (position == OWN)
+      hp[0] = value;
+  }
+  void Condition(std::uint32_t at, int id, int turns = 255, int gone = 0, int count = 0,
+                 int amount = 0, int move = 0)
+  {
+    xd.Put16(at, id);
+    xd.bytes[at + 4] = std::uint8_t(turns);
+    xd.bytes[at + 5] = std::uint8_t(gone);
+    xd.bytes[at + 6] = std::uint8_t(count);
+    xd.Put32(at + 8, std::uint32_t(amount));
+    xd.Put16(at + 12, move);
+  }
+  void OnPlace(int position, int id, int turns = 255, int gone = 0, int amount = 0, int move = 0)
+  {
+    Condition(At(position) + 0x308 + std::uint32_t(id - 9) * 16, id, turns, gone, 0, amount, move);
+  }
+  void OnSide(int gba, int id, int turns = 255, int gone = 0, int count = 0)
+  {
+    Condition(FLOOR + 0x18 + std::uint32_t(gba - 1) * 0x6EF0 + std::uint32_t(id - 0x48) * 16, id,
+              turns, gone, count);
+  }
+  void Turns(int attacker, int target)
+  {
+    xd.Put32(FLOOR + 0xDDF4, attacker < 0 ? 0 : At(attacker));
+    xd.Put32(FLOOR + 0xDDF8, target < 0 ? 0 : At(target));
+  }
+  void Use(int position, int slot, int cost = 1)
+  {
+    Turns(position, position ^ 2);
+    Field();
+    const std::uint32_t at = Data(position) + 0x80 + std::uint32_t(slot) * 4;
+    xd.Put16(At(position) + 0x648 + 4, xd.bytes[at] << 8 | xd.bytes[at + 1]);
+    xd.bytes[at + 2] = std::uint8_t(xd.bytes[at + 2] - cost);
+    Field();
+  }
+  void NextTurn()
+  {
+    Turns(-1, -1);
+    xd.Put16(FLOOR + 0x10, xd.bytes[FLOOR + 0x11] + 1);
+    Field();
+  }
+  // What the engine is given for a question.
+  const Singles::State& Ask(bool switching = false, const Word4& word8 = {})
+  {
+    EXPECT_TRUE(Send(&session, SinglesQuestion(team, hp, switching, word8), xd.Reader()));
+    return session.GetSingles();
+  }
+  Word4 Answer()
+  {
+    Word4 word{0, 0xF7, 1, 0};
+    session.Think();
+    session.Answer(word.data());
+    return word;
+  }
+};
+
+TEST(PracticeBot, SinglesFollowsConditions)
+{
+  constexpr int FOE = SingleBattle::FOE, OWN = SingleBattle::OWN;
+  SingleBattle battle;
+  {
+    const Singles::State& state = battle.Ask();
+    EXPECT_EQ(state.turn, 1);
+    EXPECT_EQ(state.weather, Weather::None);
+    for (const Singles::Side& side : state.sides)
+    {
+      EXPECT_EQ(side.active, 0);
+      EXPECT_EQ(side.stay.turns_in, 1);
+      EXPECT_EQ(side.spikes, 0);
+      EXPECT_EQ(side.stay.substitute, 0);
+    }
+    EXPECT_EQ(state.sides[1].unseen, 4);
+    battle.Answer();
+  }
+
+  battle.OnSide(1, 0x4A, 255, 0, 2);
+  battle.OnSide(2, 0x4A, 255, 0, 3);
+  battle.OnSide(1, 0x48, 5, 1);
+  battle.OnSide(2, 0x49, 5, 4);
+  battle.OnSide(2, 0x4B, 5, 2);
+  battle.Condition(SingleBattle::FLOOR, 0x54, 5, 2);
+  battle.OnPlace(FOE, 0x14, 255, 0, 82);
+  battle.OnPlace(OWN, 0x14, 255, 0, 36);
+  battle.OnPlace(FOE, 0x09, 4, 1);
+  battle.OnPlace(FOE, 0x1C);
+  battle.OnPlace(OWN, 0x16);
+  battle.OnPlace(FOE, 0x2A, 5, 1, 0, 89);
+  battle.OnPlace(FOE, 0x30, 2, 1);
+  battle.OnPlace(FOE, 0x35, 2, 1);
+  battle.OnPlace(OWN, 0x34, 3, 1, 0, 353);
+  battle.xd.bytes[SingleBattle::Data(FOE) + 0x16] = 4;
+  battle.xd.bytes[SingleBattle::Data(FOE) + 0x17] = 2;
+  battle.xd.bytes[SingleBattle::Data(OWN) + 0x16] = 4;
+  battle.xd.bytes[SingleBattle::Data(OWN) + 0x17] = 1;
+  battle.xd.bytes[SingleBattle::At(FOE) + 0x7B0] = 8;
+  battle.xd.bytes[SingleBattle::At(OWN) + 0x82D] = 1;
+  battle.NextTurn();
+  {
+    const Singles::State& state = battle.Ask();
+    const Singles::Side& own = state.sides[0];
+    const Singles::Side& foe = state.sides[1];
+    EXPECT_EQ(foe.spikes, 2);
+    EXPECT_EQ(own.spikes, 3);
+    EXPECT_EQ(foe.reflect, 4);
+    EXPECT_EQ(own.reflect, 0);
+    EXPECT_EQ(own.light_screen, 1);
+    EXPECT_EQ(own.safeguard, 3);
+    EXPECT_EQ(state.weather, Weather::Rain);
+    EXPECT_EQ(state.weather_turns, 3);
+    EXPECT_FLOAT_EQ(foe.stay.substitute, 0.25f);
+    EXPECT_FLOAT_EQ(own.stay.substitute, 0.1f);
+    EXPECT_TRUE(foe.stay.confused);
+    EXPECT_TRUE(foe.stay.seeded);
+    EXPECT_TRUE(own.stay.held);
+    EXPECT_FALSE(foe.stay.held);
+    EXPECT_EQ(foe.stay.encored, 89);
+    EXPECT_EQ(foe.stay.taunted, 1);
+    EXPECT_EQ(foe.wish, 1);
+    EXPECT_EQ(own.future, 3);
+    EXPECT_EQ(foe.stay.toxic_turns, 1);  // XD counts from 1, before each loss
+    EXPECT_EQ(own.stay.toxic_turns, 0);
+    EXPECT_EQ(foe.stay.boosts[0], 2);
+    EXPECT_EQ(own.stay.guards, 1);
+    EXPECT_EQ(foe.stay.turns_in, 2);
+    battle.Answer();
+  }
+
+  // Spun away; the Substitute has been hit, but by how much is not for the bot to know.
+  battle.OnSide(2, 0x4A, 0, 0, 0);
+  battle.Condition(SingleBattle::FLOOR + 0x18 + 0x6EF0 + 2 * 16, 0);
+  battle.OnPlace(FOE, 0x14, 255, 0, 5);
+  battle.NextTurn();
+  EXPECT_EQ(battle.Ask().sides[0].spikes, 0);
+  EXPECT_EQ(battle.session.GetSingles().sides[1].spikes, 2);
+  EXPECT_FLOAT_EQ(battle.session.GetSingles().sides[1].stay.substitute, 0.12f);
+}
+
+// Whatever the other side hides changes nothing in what the engine is given.
+TEST(PracticeBot, SinglesKeepsSecretsOut)
+{
+  constexpr int FOE = SingleBattle::FOE;
+  const auto given = [](int item, int ability, const std::array<int, 4>& moves, int total) {
+    SingleBattle battle;
+    battle.Start(SALAMENCE, 330, ability, item, moves);
+    battle.Ask();
+    battle.Answer();
+    battle.Use(FOE, 0);
+    battle.xd.bytes[SingleBattle::Data(FOE) + 0x16] = 8;
+    battle.xd.bytes[SingleBattle::Data(FOE) + 0x18] = std::uint8_t(total);
+    battle.xd.bytes[SingleBattle::Data(FOE) + 0x19] = 1;
+    battle.OnPlace(FOE, 0x09, total, 1);
+    battle.OnPlace(FOE, 0x2A, total + 1, 1, 0, 332);
+    battle.NextTurn();
+    const Singles::State state = battle.Ask();
+    const Singles::Mon& mon = state.sides[1].mons[0];
+    EXPECT_EQ(mon.item, Singles::Item::Unknown);
+    EXPECT_EQ(mon.ability, 0);
+    EXPECT_EQ(mon.stats, (std::array<int, 5>{}));
+    EXPECT_EQ(mon.sleep_turns, 1);
+    EXPECT_FALSE(mon.resting);
+    EXPECT_EQ(mon.moves[0].id, 332);
+    EXPECT_EQ(mon.moves[0].pp, Singles::MaxPP(332) - 1);
+    for (int i = 1; i < 4; ++i)
+      EXPECT_EQ(mon.moves[i].id, 0);
+    EXPECT_EQ(state.sides[1].mons[1].species, 0);
+    EXPECT_EQ(state.sides[1].unseen, 4);
+    return battle.Answer();
+  };
+  const Word4 one = given(200, 29, {332, 89, 157, 182}, 2);
+  EXPECT_EQ(one, given(186, 29, {332, 349, 19, 126}, 5));
+  EXPECT_EQ(one, given(0, 18, {332, 14, 337, 53}, 3));
+}
+
+TEST(PracticeBot, SinglesLearnsItemsAndAbilities)
+{
+  constexpr int FOE = SingleBattle::FOE, OWN = SingleBattle::OWN;
+  constexpr std::uint32_t FLOOR = SingleBattle::FLOOR;
+  SingleBattle battle;
+  const auto foe = [&]() -> const Singles::Mon& {
+    const Singles::Side& side = battle.session.GetSingles().sides[1];
+    return side.mons[side.active];
+  };
+  battle.Ask();
+  EXPECT_EQ(foe().ability, 0);
+  EXPECT_EQ(foe().item, Singles::Item::Unknown);
+  battle.Answer();
+
+  // Two different moves: no Choice Band. Hurt, and no Leftovers yet: that turn began unhurt.
+  battle.Use(FOE, 0);
+  battle.Hp(FOE, 200);
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_FALSE(foe().no_choice_band);
+  EXPECT_FALSE(foe().no_leftovers);
+  battle.Answer();
+  battle.Use(FOE, 1);
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_TRUE(foe().no_choice_band);
+  EXPECT_TRUE(foe().no_leftovers);
+  battle.Answer();
+
+  // Another one's Leftovers are announced; what stays behind in memory is not about this one.
+  battle.Put(FOE, GENGAR, 260, 260, 26, 200, {247, 85, 95, 182});
+  battle.Field();
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_EQ(foe().item, Singles::Item::Unknown);
+  EXPECT_TRUE(battle.session.GetSingles().sides[1].switched_last);
+  EXPECT_EQ(battle.session.GetSingles().sides[1].stay.turns_in, 1);
+  battle.Answer();
+  battle.xd.Put32(FLOOR + 0xDE10, SingleBattle::At(FOE));
+  battle.xd.Put16(FLOOR + 0xDE3C, 141);  // about somebody else's
+  battle.Field();
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_EQ(foe().item, Singles::Item::Unknown);
+  battle.xd.Put16(FLOOR + 0xDE3C, 200);
+  battle.Field();
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_EQ(foe().item, Singles::Item::Leftovers);
+  battle.Answer();
+  // Who comes in next is not taken for the one XD still points at.
+  battle.Put(FOE, ZAPDOS, 320, 320, 46, 200, {85, 237, 182, 86});
+  battle.Field();
+  battle.Field();
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_EQ(foe().item, Singles::Item::Unknown);
+  EXPECT_EQ(foe().ability, 0);
+  battle.Answer();
+
+  // Pressure: the bot's own move cost two.
+  battle.Use(OWN, 0, 2);
+  battle.xd.Put16(SingleBattle::Data(FOE) + 2, 0);  // knocked off, eaten or the like
+  battle.NextTurn();
+  battle.Ask();
+  EXPECT_EQ(foe().ability, 46);
+  EXPECT_EQ(foe().item, Singles::Item::None);
+  // And the others are remembered.
+  EXPECT_EQ(battle.session.GetSingles().sides[1].mons[1].item, Singles::Item::Leftovers);
+  EXPECT_TRUE(battle.session.GetSingles().sides[1].mons[0].no_choice_band);
+}
+
+TEST(PracticeBot, SinglesLearnsIntimidateAndSynchronize)
+{
+  constexpr int FOE = SingleBattle::FOE, OWN = SingleBattle::OWN;
+  const auto lower_attack = [](SingleBattle* battle) {
+    battle->xd.bytes[SingleBattle::At(OWN) + 0x7B0] = 5;
+    battle->Field();
+  };
+  const auto known = [](SingleBattle* battle) {
+    const Singles::Side& side = battle->Ask().sides[1];
+    return side.mons[side.active].ability;
+  };
+  {
+    SingleBattle battle;
+    battle.Turns(FOE, OWN);
+    lower_attack(&battle);
+    EXPECT_EQ(known(&battle), 22);
+  }
+  // By a move of the bot's own, or by one of the foe's: that says nothing.
+  {
+    SingleBattle battle;
+    battle.Use(OWN, 0);
+    lower_attack(&battle);
+    EXPECT_EQ(known(&battle), 0);
+  }
+  {
+    SingleBattle battle;
+    battle.Use(FOE, 0);
+    lower_attack(&battle);
+    EXPECT_EQ(known(&battle), 0);
+  }
+  // Who comes in next starts at 0 again: nothing was lowered.
+  {
+    SingleBattle battle;
+    battle.xd.bytes[SingleBattle::At(OWN) + 0x7B0] = 7;
+    battle.Field();
+    battle.Turns(FOE, -1);
+    battle.Put(OWN, ZAPDOS, 320, 320, 46, 0, battle.team[1].moves);
+    battle.Field();
+    EXPECT_EQ(battle.Ask().sides[1].mons[0].ability, 0);
+  }
+  // The foe's Synchronize gives the bot's Pokemon back what its move has done.
+  for (const int ability : {28, 39})
+  {
+    SingleBattle battle;
+    battle.Start(GENGAR, 260, ability, 0, {247, 85, 95, 182});
+    battle.Use(OWN, 0);
+    battle.xd.bytes[SingleBattle::Data(FOE) + 0x16] = 4;
+    battle.Field();
+    battle.xd.bytes[SingleBattle::Data(OWN) + 0x16] = 3;
+    battle.Field();
+    EXPECT_EQ(known(&battle), ability == 28 ? 28 : 0);
+  }
+  // Poisoned by the foe's own move: no Synchronize.
+  {
+    SingleBattle battle;
+    battle.Start(GENGAR, 260, 28, 0, {247, 85, 95, 182});
+    battle.Use(FOE, 0);
+    battle.xd.bytes[SingleBattle::Data(OWN) + 0x16] = 3;
+    battle.Field();
+    EXPECT_EQ(known(&battle), 0);
+  }
+}
+
+// XD gives a reason why a Pokemon cannot leave, and would carry out the switch all the same.
+TEST(PracticeBot, SinglesStaysWhereItIsHeld)
+{
+  constexpr int DUGTRIO = 51;
+  // Only Protect is left, so it would rather leave.
+  const auto ask = [](SingleBattle* battle, int trap) {
+    battle->Start(DUGTRIO, 211, 71, 0, {89, 157, 332, 182});
+    battle->hp[0] = 120;
+    battle->Ask(false, {0x66, 0x06, 0, std::uint8_t(trap)});
+    return battle->Answer()[2];
+  };
+  for (const int trap : {0x00, 0x10})
+  {
+    SingleBattle battle;
+    EXPECT_EQ(ask(&battle, trap), 2);
+    EXPECT_FALSE(battle.session.GetSingles().sides[0].stay.cannot_leave);
+  }
+  for (const int trap : {0x01, 0x02, 0x03, 0x04, 0x12, 0x14})
+  {
+    SingleBattle battle;
+    EXPECT_EQ(ask(&battle, trap), 1) << trap;
+    const Singles::State& state = battle.session.GetSingles();
+    EXPECT_TRUE(state.sides[0].stay.cannot_leave);
+    EXPECT_EQ(state.sides[1].mons[0].ability, (trap & 0xF) == 4 ? 71 : 0);
+  }
+}
+
+// A plan for both positions was made before XD said that the second one is held.
+TEST(PracticeBot, SecondPositionStaysWhereItIsHeld)
+{
+  const std::vector<TeamMon> team = Team();
+  const FakeXd xd = Battle(team, {0, 1, 2, 3});
+  int switches = 0;
+  for (std::uint32_t seed = 0; seed < 40; ++seed)
+  {
+    for (const int trap : {0, 4})
+    {
+      Session session(team, {SALAMENCE, SWAMPERT, ZAPDOS, GENGAR}, seed);
+      session.Field(xd.Reader());
+      Word4 word{};
+      for (const int slot : {0, 1})
+      {
+        std::vector<Word4> question =
+            Question(team, {0, 1, 2, 3}, {360, 20, 400, 260}, slot, false);
+        if (slot == 1)
+          question[1 + 8][3] = std::uint8_t(trap);
+        ASSERT_TRUE(Send(&session, question, xd.Reader()));
+        session.Think();
+        word = {0, 0, 1, 0};
+        session.Answer(word.data());
+      }
+      if (trap == 0)
+        switches += word[2] == 2;
+      else
+        EXPECT_EQ(word[2], 1);
+    }
+  }
+  EXPECT_GT(switches, 0);
+}
+
+// What the GBA reported last can be left in its word where the target belongs.
+TEST(PracticeBot, TakesAStaleTarget)
+{
+  {
+    SingleBattle battle;
+    battle.Ask(false, {0x55, 0x05, 0, 1});
+    battle.session.Think();
+    Word4 word{0, 0xAA, 1, 0};
+    EXPECT_TRUE(battle.session.Answer(word.data()));
+    EXPECT_EQ(word, (Word4{3, 0xF7, 1, 0}));
+  }
+  // The GBA's own move is played: nothing was thought out.
+  {
+    SingleBattle battle;
+    battle.Ask();
+    Word4 word{2, 0xAA, 1, 0};
+    EXPECT_FALSE(battle.session.Answer(word.data()));
+    EXPECT_EQ(word, (Word4{2, 0xF7, 1, 0}));
+  }
+  // In a double battle somebody has to be aimed at.
+  {
+    const std::vector<TeamMon> team = Team();
+    const FakeXd xd = Battle(team, {0, 1, 2, 3});
+    for (const auto& [move, target] : {std::pair{0, 0}, std::pair{1, 0xF7}})
+    {
+      Session session(team, {}, 1);
+      session.Field(xd.Reader());
+      ASSERT_TRUE(Send(&session, Question(team, {0, 1, 2, 3}, {360, 320, 400, 260}, 0, false),
+                       xd.Reader()));
+      Word4 word{std::uint8_t(move), 0xAA, 1, 0};
+      EXPECT_FALSE(session.Answer(word.data()));
+      EXPECT_EQ(word, (Word4{std::uint8_t(move), std::uint8_t(target), 1, 0}));
+    }
+  }
+}
+
+TEST(PracticeBot, SinglesAsksForReplacements)
+{
+  constexpr int FOE = SingleBattle::FOE, OWN = SingleBattle::OWN;
+  // Fallen to a move, or to the weather at the end of the turn.
+  for (const bool by_move : {true, false})
+  {
+    SingleBattle battle;
+    battle.Ask();
+    battle.Answer();
+    battle.Use(FOE, 1);
+    battle.Turns(by_move ? FOE : OWN, by_move ? OWN : -1);
+    battle.Hp(OWN, 0);
+    battle.Field();
+    const Singles::State& state = battle.Ask(true);
+    EXPECT_EQ(state.sides[0].active, -1);
+    EXPECT_EQ(state.sides[1].active, 0);
+    EXPECT_EQ(state.turn_over, !by_move);
+    EXPECT_FALSE(state.foe_to_move);
+    EXPECT_EQ(battle.Answer()[2], 2);
+  }
+  // To Spikes while it comes in, by choice or for one that fell to a move: the turn goes on. For
+  // one that fell at the end of the turn it does not.
+  for (const int came : {0, 1, 2})
+  {
+    constexpr std::uint32_t SWITCHING = SingleBattle::FLOOR + 0xDE00;
+    SingleBattle battle;
+    battle.Ask();
+    battle.Answer();
+    if (came != 0)
+    {
+      battle.Turns(came == 1 ? FOE : OWN, came == 1 ? OWN : -1);
+      battle.Hp(OWN, 0);
+      battle.Field();
+    }
+    battle.Turns(OWN, -1);
+    battle.xd.Put32(SWITCHING, SingleBattle::At(OWN));
+    battle.Put(OWN, ZAPDOS, 30, 320, 46, 0, battle.team[1].moves);
+    battle.Field();
+    battle.Hp(OWN, 0);
+    battle.Field();
+    EXPECT_EQ(battle.Ask(true).turn_over, came == 2) << came;
+  }
+  // Baton Pass, before or after the other side's move, and out of a hold.
+  for (const bool has_moved : {true, false})
+  {
+    SingleBattle battle;
+    battle.Ask(false, {0, 0, 0, 1});
+    battle.Answer();
+    if (has_moved)
+      battle.Use(FOE, 1);
+    battle.Use(OWN, 0);
+    const Singles::State& state = battle.Ask(true);
+    EXPECT_EQ(state.sides[0].active, 0);
+    EXPECT_FALSE(state.sides[0].stay.cannot_leave);
+    EXPECT_FALSE(state.sides[0].stay.held);
+    EXPECT_EQ(state.foe_to_move, !has_moved);
+    EXPECT_FALSE(state.turn_over);
+    const Word4 word = battle.Answer();
+    EXPECT_EQ(word[2], 2);
+    EXPECT_GT(word[0], 0);
+  }
+  // Whoever Baton Pass brings in was not changed for by choice, unlike after that.
+  for (const bool passes : {true, false})
+  {
+    SingleBattle battle;
+    battle.Ask();
+    battle.Answer();
+    if (passes)
+    {
+      battle.Use(OWN, 0);
+      battle.Ask(true);
+      battle.Answer();
+    }
+    battle.Put(OWN, ZAPDOS, 320, 320, 46, 0, battle.team[1].moves);
+    battle.Field();
+    battle.NextTurn();
+    std::swap(battle.team[0], battle.team[1]);
+    battle.hp = {320, 360, 400, 260, 520, 330};
+    EXPECT_EQ(battle.Ask().sides[0].switched_last, !passes);
+  }
+}
+
+TEST(PracticeBot, SinglesPlaysWhatCanBePlayed)
+{
+  // One move left by a Choice Band, and by an Encore, of which XD's question says nothing.
+  {
+    SingleBattle battle;
+    const Singles::State& state = battle.Ask(false, {0x55, 0x05, 0, 1});
+    EXPECT_TRUE(state.sides[0].stay.cannot_leave);
+    EXPECT_FALSE(state.sides[0].mons[0].moves[0].usable);
+    EXPECT_TRUE(state.sides[0].mons[0].moves[3].usable);
+    EXPECT_EQ(battle.Answer(), (Word4{3, 0xF7, 1, 0}));
+  }
+  {
+    SingleBattle battle;
+    battle.OnPlace(SingleBattle::OWN, 0x2A, 5, 1, 0, 89);
+    const Singles::State& state = battle.Ask(false, {0, 0, 0, 1});
+    EXPECT_EQ(state.sides[0].stay.encored, 89);
+    EXPECT_FALSE(state.sides[0].mons[0].moves[0].usable);
+    EXPECT_EQ(battle.Answer(), (Word4{1, 0xF7, 1, 0}));
+  }
+  // The last one cannot change.
+  {
+    SingleBattle battle;
+    std::fill(battle.hp.begin() + 1, battle.hp.end(), 0);
+    battle.Ask();
+    EXPECT_EQ(battle.Answer()[2], 1);
+  }
+  // Struggle is the GBA's own word.
+  {
+    SingleBattle battle;
+    battle.Ask(false, {0x66, 0x66, 1, 1});
+    battle.session.Think();
+    Word4 word{0, 0xFF, 1, 0};
+    EXPECT_FALSE(battle.session.Answer(word.data()));
+    EXPECT_EQ(word, (Word4{0, 0xFF, 1, 0}));
+  }
+}
+
+TEST(PracticeBot, SinglesStartsARematchAfresh)
+{
+  constexpr int FOE = SingleBattle::FOE, OWN = SingleBattle::OWN;
+  SingleBattle battle;
+  Singles::Past expected;
+  for (int turn = 1; turn <= 20; ++turn)
+  {
+    const Singles::Past& past = battle.Ask().past[size_t(turn - 1) % 16];
+    EXPECT_EQ(past.own, expected.own);
+    EXPECT_EQ(past.foe, expected.foe);
+    EXPECT_EQ(past.move, expected.move);
+    EXPECT_EQ(past.to, expected.to);
+    const Word4 word = battle.Answer();
+    expected = {376, 373, word[2] == 1 ? battle.team[0].moves[word[0]] : 0,
+                word[2] == 2 ? DexNumber(battle.team[word[0]].species) : 0};
+    battle.Use(FOE, turn % 2);
+    battle.Use(OWN, 0);
+    battle.Hp(FOE, 330 - turn);
+    battle.NextTurn();
+  }
+  battle.Start(SALAMENCE, 330, 22, 200, {332, 89, 157, 182});
+  const Singles::State& state = battle.Ask();
+  for (const Singles::Past& past : state.past)
+    EXPECT_EQ(past.own, 0);
+  const Singles::Mon& foe = state.sides[1].mons[0];
+  EXPECT_EQ(foe.moves[0].id, 0);
+  EXPECT_FALSE(foe.no_choice_band);
+  EXPECT_FALSE(foe.no_leftovers);
+  EXPECT_FALSE(state.sides[1].switched_last);
+  for (const Singles::MoveSlot& move : state.sides[0].mons[0].moves)
+    EXPECT_FALSE(move.shown);
+}
+
+TEST(PracticeBot, SinglesKeepsWhatItWeighed)
+{
+  SingleBattle plain, keeping;
+  keeping.session.KeepThoughts();
+  plain.Ask();
+  keeping.Ask();
+  EXPECT_EQ(plain.Answer(), keeping.Answer());
+  EXPECT_FALSE(plain.session.TakeThought().has_value());
+  const auto thought = keeping.session.TakeThought();
+  ASSERT_TRUE(thought.has_value());
+  ASSERT_GT(thought->lines.size(), 2u);
+  EXPECT_TRUE(std::ranges::is_sorted(thought->lines, std::ranges::greater{}, &Line::score));
+  float people = 0;
+  for (const Line& line : thought->lines)
+    people += line.people;
+  EXPECT_NEAR(people, 1, 0.01);
+#ifdef HAS_LIBMGBA
+  const std::string text = XDPracticeMode::DescribeThought(*thought, "CHOBOT", true);
+  EXPECT_NE(text.find("  > "), std::string::npos) << text;
+#endif
 }
 
 // People's leads count in full only for six that people had.

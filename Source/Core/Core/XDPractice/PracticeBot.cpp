@@ -110,6 +110,17 @@ namespace DoublesOu
 #include "Core/XDPractice/PracticeHumanDataDoublesOu.inc"
 }
 
+// What a Pokemon usually has, where a format differs from the sample teams of Orre Colosseum.
+struct Usual
+{
+  int species = 0, ability = 0;
+  std::array<Typical, 4> moves{};
+};
+namespace Realgam
+{
+#include "Core/XDPractice/PracticeHumanDataRealgam.inc"
+}
+
 // What was learnt for one format.
 struct Learnt
 {
@@ -122,12 +133,14 @@ struct Learnt
   const float (*species)[std::size(HUMAN_SPECIES[0])];
   const float* judge;
 };
-constexpr Learnt LEARNT[2] = {
+constexpr Learnt LEARNT[3] = {
     {HUMAN_HIDDEN, HUMAN_BIAS, HUMAN_OUT, HUMAN_DIRECT, HUMAN_PAIR, HUMAN_MOVE, HUMAN_SPECIES,
      JUDGE},
     {DoublesOu::HUMAN_HIDDEN, DoublesOu::HUMAN_BIAS, DoublesOu::HUMAN_OUT,
      DoublesOu::HUMAN_DIRECT, DoublesOu::HUMAN_PAIR, DoublesOu::HUMAN_MOVE,
      DoublesOu::HUMAN_SPECIES, DoublesOu::JUDGE},
+    {Realgam::HUMAN_HIDDEN, Realgam::HUMAN_BIAS, Realgam::HUMAN_OUT, Realgam::HUMAN_DIRECT,
+     Realgam::HUMAN_PAIR, Realgam::HUMAN_MOVE, Realgam::HUMAN_SPECIES, JUDGE},
 };
 static_assert(std::size(DoublesOu::HUMAN_BIAS) == std::size(HUMAN_BIAS) &&
               std::size(DoublesOu::HUMAN_DIRECT) == std::size(HUMAN_DIRECT) &&
@@ -135,9 +148,19 @@ static_assert(std::size(DoublesOu::HUMAN_BIAS) == std::size(HUMAN_BIAS) &&
               std::size(DoublesOu::HUMAN_MOVE) == std::size(HUMAN_MOVE) &&
               std::size(DoublesOu::HUMAN_SPECIES) == std::size(HUMAN_SPECIES) &&
               std::size(DoublesOu::JUDGE) == std::size(JUDGE));
+static_assert(std::size(Realgam::HUMAN_BIAS) == std::size(HUMAN_BIAS) &&
+              std::size(Realgam::HUMAN_DIRECT) == std::size(HUMAN_DIRECT) &&
+              std::size(Realgam::HUMAN_PAIR) == std::size(HUMAN_PAIR) &&
+              std::size(Realgam::HUMAN_MOVE) == std::size(HUMAN_MOVE) &&
+              std::size(Realgam::HUMAN_SPECIES) == std::size(HUMAN_SPECIES));
+// Where a format's own numbers are.
+constexpr size_t PlaceOf(Format format)
+{
+  return format == Format::DoublesOu ? 1 : format == Format::Realgam ? 2 : 0;
+}
 const Learnt& LearntFor(Format format)
 {
-  return LEARNT[format == Format::DoublesOu ? 1 : 0];
+  return LEARNT[PlaceOf(format)];
 }
 
 enum Type
@@ -145,7 +168,9 @@ enum Type
   Normal, Fighting, Flying, PoisonType, Ground, Rock, Bug, Ghost, Steel,  // physical
   Fire, Water, Grass, Electric, Psychic, Ice, Dragon, Dark,
 };
-constexpr int MAROWAK = 105, CUBONE = 104;
+constexpr int MAROWAK = 105, CUBONE = 104, PIKACHU = 25, CLAMPERL = 366, DITTO = 132,
+              LATIAS = 380, LATIOS = 381;
+constexpr int FLAIL = 175, REVERSAL = 179, WEATHER_BALL = 311;
 namespace Ab
 {
 constexpr int SpeedBoost = 3, BattleArmor = 4, Damp = 6, Limber = 7, VoltAbsorb = 10,
@@ -156,7 +181,7 @@ constexpr int SpeedBoost = 3, BattleArmor = 4, Damp = 6, Limber = 7, VoltAbsorb 
               HyperCutter = 52, Hustle = 55, Guts = 62, MarvelScale = 63, Overgrow = 65,
               Blaze = 66, Torrent = 67, Swarm = 68, RockHead = 69, Drought = 70, VitalSpirit = 72,
               WhiteSmoke = 73, PurePower = 74, ShellArmor = 75, Drizzle = 2, Intimidate = 22,
-              OwnTempo = 20, SandVeil = 8;
+              OwnTempo = 20, SandVeil = 8, CloudNine = 13, SereneGrace = 32, AirLock = 76;
 }
 
 // What a position is worth is a matter of taste; these were tuned by letting the bot play itself.
@@ -208,14 +233,15 @@ Weights FromEnvironment(const char* name, Weights w)
   }
   return w;
 }
-const Weights WEIGHTS[2] = {FromEnvironment("BOT_WEIGHTS", {}),
-                            FromEnvironment("BOT_WEIGHTS_DOU", DOUBLES_OU_DEFAULTS)};
+const Weights WEIGHTS[3] = {FromEnvironment("BOT_WEIGHTS", {}),
+                            FromEnvironment("BOT_WEIGHTS_DOU", DOUBLES_OU_DEFAULTS),
+                            FromEnvironment("BOT_WEIGHTS_RG", {})};
 #else
-constexpr Weights WEIGHTS[2] = {{}, DOUBLES_OU_DEFAULTS};
+constexpr Weights WEIGHTS[3] = {{}, DOUBLES_OU_DEFAULTS, {}};
 #endif
 const Weights& Tune(Format format)
 {
-  return WEIGHTS[format == Format::DoublesOu ? 1 : 0];
+  return WEIGHTS[PlaceOf(format)];
 }
 
 class Random
@@ -256,13 +282,39 @@ float Boosted(int stage)
   stage = std::clamp(stage, -6, 6);
   return stage >= 0 ? (2 + stage) / 2.0f : 2.0f / (2 - stage);
 }
+// The weather that counts: with Air Lock or Cloud Nine on the field there is some, but it does
+// nothing.
+Weather Felt(const State& s)
+{
+  if (s.weather == Weather::None)
+    return Weather::None;
+  for (const Side& side : s.sides)
+  {
+    for (const int index : side.active)
+    {
+      if (index >= 0 && Standing(side.mons[index]) &&
+          (side.mons[index].ability == Ab::AirLock || side.mons[index].ability == Ab::CloudNine))
+      {
+        return Weather::None;
+      }
+    }
+  }
+  return s.weather;
+}
+int StandingOn(const Side& side)
+{
+  int count = 0;
+  for (const int index : side.active)
+    count += index >= 0 && Standing(side.mons[index]);
+  return count;
+}
 float SpeedOf(const State& s, const Mon& mon)
 {
   float speed = mon.stats[4] * Boosted(mon.boosts[4]);
   if (mon.status == Paralysis)
     speed /= 4;
-  if ((mon.ability == Ab::SwiftSwim && s.weather == Weather::Rain) ||
-      (mon.ability == Ab::Chlorophyll && s.weather == Weather::Sun))
+  if ((mon.ability == Ab::SwiftSwim && Felt(s) == Weather::Rain) ||
+      (mon.ability == Ab::Chlorophyll && Felt(s) == Weather::Sun))
   {
     speed *= 2;
   }
@@ -278,16 +330,44 @@ float Effectiveness(const Mon& target, int type)
   return factor;
 }
 
-bool Ignores(const Mon& target, const MoveSlot& slot)
+// The power of Flail and Reversal is worked out. The table has to keep 0 for them: the singles bot
+// shares it, and its guesses count the moves that have a number.
+static_assert(MOVES[FLAIL].power == 0 && MOVES[REVERSAL].power == 0);
+bool HasPower(const Move& move)
+{
+  return move.power > 0 || move.effect == int(Effect::Flail);
+}
+
+bool IsWeatherBall(const MoveSlot& slot, Weather weather)
+{
+  return slot.id == WEATHER_BALL && weather != Weather::None;
+}
+// Weather Ball has the type of the weather.
+int TypeIn(const State& s, const MoveSlot& slot)
+{
+  constexpr int BALL[] = {Normal, Water, Fire, Rock, Ice};
+  const Weather weather = Felt(s);
+  return IsWeatherBall(slot, weather) ? BALL[int(weather)] : TypeOf(slot);
+}
+
+bool Ignores(const Mon& target, const MoveSlot& slot, int type)
 {
   const Move& move = Get(slot);
-  const int type = TypeOf(slot);
   const int ability = target.ability;
   return (ability == Ab::Levitate && type == Ground) ||
-         (ability == Ab::VoltAbsorb && type == Electric && move.power > 0) ||
-         (ability == Ab::WaterAbsorb && type == Water && move.power > 0) ||
-         (ability == Ab::FlashFire && type == Fire && move.power > 0) ||
+         (ability == Ab::VoltAbsorb && type == Electric && HasPower(move)) ||
+         (ability == Ab::WaterAbsorb && type == Water && HasPower(move)) ||
+         (ability == Ab::FlashFire && type == Fire && HasPower(move)) ||
          (ability == Ab::Soundproof && (move.flags & SOUND));
+}
+
+float FactorOf(const State& s, const Mon& target, const MoveSlot& slot)
+{
+  const int type = TypeIn(s, slot);
+  if (Ignores(target, slot, type))
+    return 0;
+  // Future Sight and Doom Desire have no type.
+  return Effect(Get(slot).effect) == Effect::Delayed ? 1.0f : Effectiveness(target, type);
 }
 
 // The average damage of a hit, as the Gen 3 games work it out.
@@ -296,11 +376,11 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
 {
   const Move& move = Get(slot);
   const Effect effect = Effect(move.effect);
-  const int type = TypeOf(slot);
-  if (Ignores(target, slot))
-    return 0;
-  const float factor = Effectiveness(target, type);
-  if (factor == 0 || (target.ability == Ab::WonderGuard && factor <= 1))
+  const Weather weather = Felt(s);
+  const int type = TypeIn(s, slot);
+  const bool typeless = effect == Effect::Delayed;
+  const float factor = FactorOf(s, target, slot);
+  if (factor == 0 || (target.ability == Ab::WonderGuard && factor <= 1 && !typeless))
     return 0;
   if (effect == Effect::Level)
     return 100;
@@ -310,13 +390,13 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
     return std::max(0.0f, target.hp - user.hp);
   if (effect == Effect::Ohko)
     return target.hp;
-  if (move.power <= 0 || (effect == Effect::DreamEater && target.status != Sleep) ||
+  if (!HasPower(move) || (effect == Effect::DreamEater && target.status != Sleep) ||
       (effect == Effect::SleepOnly && user.status != Sleep))
   {
     return 0;
   }
 
-  float power = float(move.power);
+  float power = float(IsWeatherBall(slot, weather) ? 2 * move.power : move.power);
   const float share = user.hp / user.max_hp;
   if (effect == Effect::Eruption)
     power = std::max(1.0f, 150 * share);
@@ -325,7 +405,7 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
             share > 0.04f ? 150 : 200;
   else if (effect == Effect::Facade && user.status != Healthy)
     power *= 2;
-  else if (effect == Effect::SolarBeam && s.weather != Weather::None && s.weather != Weather::Sun)
+  else if (effect == Effect::SolarBeam && weather != Weather::None && weather != Weather::Sun)
     power /= 2;
   if (user.hp * 3 <= user.max_hp &&
       ((user.ability == Ab::Overgrow && type == Grass) ||
@@ -354,6 +434,28 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
   }
   if (user.item == Item::TypeBoost && user.item_type == type)
     attack *= 1.1f;
+  const auto is_lati = [](const Mon& mon) {
+    return mon.species == LATIAS || mon.species == LATIOS;
+  };
+  if (physical)
+  {
+    if (target.item == Item::MetalPowder && target.species == DITTO)
+      defense *= 2;
+  }
+  else
+  {
+    if ((user.item == Item::LightBall && user.species == PIKACHU) ||
+        (user.item == Item::DeepSeaTooth && user.species == CLAMPERL))
+    {
+      attack *= 2;
+    }
+    if (target.item == Item::DeepSeaScale && target.species == CLAMPERL)
+      defense *= 2;
+    if (user.item == Item::SoulDew && is_lati(user))
+      attack *= 1.5f;
+    if (target.item == Item::SoulDew && is_lati(target))
+      defense *= 1.5f;
+  }
   if (target.ability == Ab::ThickFat && (type == Fire || type == Ice))
     attack /= 2;
   if (effect == Effect::Explode)
@@ -363,13 +465,14 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
   if (physical && user.status == Burn && user.ability != Ab::Guts)
     damage /= 2;
   const Side& other = s.sides[1 - side];
+  const bool both = StandingOn(other) == 2;
   if ((physical ? other.reflect : other.light_screen) && effect != Effect::BrickBreak)
-    damage *= 2 / 3.0f;
-  if (move.target == BothFoes)
+    damage *= both ? 2 / 3.0f : 0.5f;
+  if (move.target == BothFoes && both)
     damage /= 2;
-  if (s.weather == Weather::Rain || s.weather == Weather::Sun)
+  if (weather == Weather::Rain || weather == Weather::Sun)
   {
-    const bool rain = s.weather == Weather::Rain;
+    const bool rain = weather == Weather::Rain;
     if (type == Water)
       damage *= rain ? 1.5f : 0.5f;
     if (type == Fire)
@@ -378,10 +481,10 @@ float Damage(const State& s, int side, const Mon& user, const Mon& target, const
   damage += 2;
   if (helped)
     damage *= 1.5f;
-  if (HasType(user, type))
+  if (HasType(user, type) && !typeless)
     damage *= 1.5f;
   const bool no_crits =
-      target.ability == Ab::BattleArmor || target.ability == Ab::ShellArmor;
+      typeless || target.ability == Ab::BattleArmor || target.ability == Ab::ShellArmor;
   const float crit = no_crits ? 1 : (move.flags & HIGH_CRIT) ? 1.125f : 1.0625f;
   return damage * factor * 0.925f * crit * move.hits;
 }
@@ -401,13 +504,13 @@ float HitChance(const State& s, const Mon& user, const Mon& target, const MoveSl
   if (move.accuracy == 0 || move.target == Self || move.target == Field)
     return 1;
   float chance = move.accuracy / 100.0f;
-  if (Effect(move.effect) == Effect::Thunder && s.weather == Weather::Rain)
+  if (Effect(move.effect) == Effect::Thunder && Felt(s) == Weather::Rain)
     return 1;
-  if (Effect(move.effect) == Effect::Thunder && s.weather == Weather::Sun)
+  if (Effect(move.effect) == Effect::Thunder && Felt(s) == Weather::Sun)
     chance = 0.5f;
   const int stage = std::clamp(user.boosts[5] - target.boosts[6], -6, 6);
   chance *= stage >= 0 ? (3 + stage) / 3.0f : 3.0f / (3 - stage);
-  if (target.ability == Ab::SandVeil && s.weather == Weather::Sand)
+  if (target.ability == Ab::SandVeil && Felt(s) == Weather::Sand)
     chance *= 0.8f;
   if (user.ability == Ab::Hustle && TypeOf(slot) <= Steel)
     chance *= 0.8f;
@@ -478,7 +581,7 @@ float ChanceOfStatus(const State& s, int side, const Mon& target, const MoveSlot
   if (s.sides[side].safeguard)
     return 0;
   const int type = TypeOf(slot), ability = target.ability;
-  if (Ignores(target, slot) || (move.power > 0 && Effectiveness(target, type) == 0) ||
+  if (Ignores(target, slot, type) || (HasPower(move) && Effectiveness(target, type) == 0) ||
       (slot.id == 86 && HasType(target, Ground)))
   {
     return 0;
@@ -508,7 +611,7 @@ float ChanceOfStatus(const State& s, int side, const Mon& target, const MoveSlot
       return 0;
     break;
   case Freeze:
-    if (HasType(target, Ice) || ability == Ab::MagmaArmor || s.weather == Weather::Sun)
+    if (HasType(target, Ice) || ability == Ab::MagmaArmor || Felt(s) == Weather::Sun)
       return 0;
     break;
   default:
@@ -521,6 +624,14 @@ bool KeepsStats(const Mon& mon, int stat)
 {
   return mon.ability == Ab::ClearBody || mon.ability == Ab::WhiteSmoke || mon.substitute ||
          (stat == 0 && mon.ability == Ab::HyperCutter);
+}
+
+Weather BroughtBy(const Mon& mon)
+{
+  return mon.ability == Ab::Drizzle    ? Weather::Rain :
+         mon.ability == Ab::Drought    ? Weather::Sun :
+         mon.ability == Ab::SandStream ? Weather::Sand :
+                                         Weather::None;
 }
 
 void EnterBattle(State* s, int side, int slot, int to)
@@ -550,12 +661,10 @@ void EnterBattle(State* s, int side, int slot, int to)
         target.boosts[0] = std::max(-6, target.boosts[0] - 1);
     }
   }
-  else if (mon.ability == Ab::Drizzle)
-    s->weather = Weather::Rain;
-  else if (mon.ability == Ab::Drought)
-    s->weather = Weather::Sun;
-  else if (mon.ability == Ab::SandStream)
-    s->weather = Weather::Sand;
+  else if (const Weather brought = BroughtBy(mon); brought != Weather::None)
+  {
+    s->weather = brought;
+  }
 }
 
 // What the active Pokemon of `side` could take off the other side's next turn, in Pokemon.
@@ -573,7 +682,7 @@ float Pressure(const State& s, int side)
     for (const MoveSlot& slot : user.moves)
     {
       const Move& move = Get(slot);
-      if (!slot.id || !slot.usable || move.power <= 0)
+      if (!slot.id || !slot.usable || !HasPower(move))
         continue;
       float sum = 0, single = 0;
       for (const int foe : other.active)
@@ -595,7 +704,7 @@ float Pressure(const State& s, int side)
         value -= 0.6f;
       else if (effect == Effect::Recharge || effect == Effect::TwoTurn ||
                effect == Effect::FocusPunch ||
-               (effect == Effect::SolarBeam && s.weather != Weather::Sun))
+               (effect == Effect::SolarBeam && Felt(s) != Weather::Sun))
         value *= 0.55f;
       best = std::max(best, value);
     }
@@ -697,14 +806,14 @@ Assets Describe(const State& s, int side)
       for (const MoveSlot& slot : mon.moves)
       {
         const Move& move = Get(slot);
-        if (!slot.id || !slot.usable || (move.power <= 0 && Effect(move.effect) != Effect::Level))
+        if (!slot.id || !slot.usable || (!HasPower(move) && Effect(move.effect) != Effect::Level))
           continue;
         const Effect effect = Effect(move.effect);
         float share = std::min(1.2f, Damage(s, side, mon, target, slot) / target.hp) *
                       HitChance(s, mon, target, slot);
         if (effect == Effect::Explode || effect == Effect::Recharge || effect == Effect::TwoTurn ||
             effect == Effect::FocusPunch ||
-            (effect == Effect::SolarBeam && s.weather != Weather::Sun))
+            (effect == Effect::SolarBeam && Felt(s) != Weather::Sun))
         {
           share *= 0.5f;
         }
@@ -797,6 +906,23 @@ public:
         const Action& action = (*all[side])[slot];
         if (action.kind == Action::Kind::Switch)
           EnterBattle(&m, side, slot, action.to);
+      }
+    }
+    // The faster ones leave first, so the slower one's successor brings the weather that stays.
+    float slowest = 0;
+    for (int side = 0; side < 2; ++side)
+    {
+      for (int slot = 0; slot < 2; ++slot)
+      {
+        const int leaves = start.sides[side].active[slot];
+        if ((*all[side])[slot].kind != Action::Kind::Switch || leaves < 0)
+          continue;
+        const Weather brought = BroughtBy(*Active(side, slot));
+        const float speed = SpeedOf(start, start.sides[side].mons[leaves]);
+        if (brought == Weather::None || (slowest > 0 && speed >= slowest))
+          continue;
+        m.weather = brought;
+        slowest = speed;
       }
     }
     for (int side = 0; side < 2; ++side)
@@ -904,7 +1030,8 @@ private:
       chance *= 1 - m_protect[side][slot];
     chance *= HitChance(m, *user, *target, move_slot);
     const float sign = side == 1 ? 1.0f : -1.0f;  // good for the bot when a foe suffers
-    if (move.power > 0 || Effect(move.effect) == Effect::Level ||
+    const float luck = user->ability == Ab::SereneGrace && HasPower(move) ? 2.0f : 1.0f;
+    if (HasPower(move) || Effect(move.effect) == Effect::Level ||
         Effect(move.effect) == Effect::SuperFang || Effect(move.effect) == Effect::Endeavor ||
         Effect(move.effect) == Effect::Ohko)
     {
@@ -927,11 +1054,13 @@ private:
         return;
       if (move.flinch && target->ability != Ab::InnerFocus)
         m_stopped[side][slot] =
-            1 - (1 - m_stopped[side][slot]) * (1 - chance * move.flinch / 100.0f);
+            1 - (1 - m_stopped[side][slot]) *
+                    (1 - chance * std::min(1.0f, luck * move.flinch / 100.0f));
     }
-    if (target->substitute && move.power <= 0)
+    if (target->substitute && !HasPower(move))
       return;
-    const float status = ChanceOfStatus(m, side, *target, move_slot) * chance;
+    const float status =
+        std::min(1.0f, ChanceOfStatus(m, side, *target, move_slot) * luck) * chance;
     if (status > 0)
     {
       float cost = StatusCost(*target, move.status);
@@ -959,7 +1088,7 @@ private:
         if (!change ||
             (change < 0 && (KeepsStats(*target, stat) || target->item == Item::WhiteHerb)))
           continue;
-        const float likely = chance * move.boost_chance / 100.0f;
+        const float likely = chance * std::min(1.0f, luck * move.boost_chance / 100.0f);
         if (likely > 0.6f)
           target->boosts[stat] = std::clamp(target->boosts[stat] + change, -6, 6);
         else
@@ -1040,8 +1169,7 @@ private:
         m_bonus -= sign * 0.2f;
       return;
     case Effect::Heal:
-      user->hp = std::min(user->max_hp, user->hp + chance * user->max_hp *
-                                                       (m.weather == Weather::Sand ? 0.4f : 0.5f));
+      user->hp = std::min(user->max_hp, user->hp + chance * user->max_hp * Healed(move_slot.id));
       return;
     case Effect::Rest:
       if (user->hp < user->max_hp && user->ability != Ab::Insomnia)
@@ -1127,7 +1255,7 @@ private:
     case Effect::BatonPass:
     case Effect::Haze:
     case Effect::PainSplit:
-      if (move.power <= 0)
+      if (!HasPower(move))
       {
         m_bonus -= sign * 0.05f;
         return;
@@ -1156,7 +1284,7 @@ private:
 
     float weight = chance;
     if (Effect(move.effect) == Effect::Recharge || Effect(move.effect) == Effect::TwoTurn ||
-        (Effect(move.effect) == Effect::SolarBeam && m.weather != Weather::Sun))
+        (Effect(move.effect) == Effect::SolarBeam && Felt(m) != Weather::Sun))
     {
       m_bonus -= sign * 0.25f;
       if (Effect(move.effect) != Effect::Recharge)
@@ -1183,7 +1311,7 @@ private:
         HitFoe(actor, user, other, move_slot, weight);
     }
 
-    if (move.boost_target == 1 && (move.target == Self || move.power > 0))
+    if (move.boost_target == 1 && (move.target == Self || HasPower(move)))
     {
       const float likely = chance * move.boost_chance / 100.0f;
       if (likely > 0.5f)
@@ -1198,12 +1326,21 @@ private:
           changed |= now != user->boosts[stat];
           user->boosts[stat] = now;
         }
-        if (!changed && move.power <= 0)
+        if (!changed && !HasPower(move))
           m_bonus -= sign * 0.2f;
       }
     }
     if (Effect(move.effect) == Effect::Explode)
       user->alive *= 1 - chance;
+  }
+
+  // Morning Sun, Synthesis and Moonlight depend on the weather.
+  float Healed(int move) const
+  {
+    const Weather weather = Felt(m);
+    if (move < 234 || move > 236 || weather == Weather::None)
+      return 0.5f;
+    return weather == Weather::Sun ? 2 / 3.0f : 0.25f;
   }
 
   void HitFoe(const Actor& actor, Mon* user, int other, const MoveSlot& move_slot, float weight)
@@ -1236,6 +1373,7 @@ private:
 
   void EndOfTurn()
   {
+    const Weather weather = Felt(m);
     for (int side = 0; side < 2; ++side)
     {
       for (int slot = 0; slot < 2; ++slot)
@@ -1244,12 +1382,12 @@ private:
         if (!mon || !Standing(*mon))
           continue;
         float change = mon->item == Item::Leftovers ? 1 / 16.0f : 0;
-        if (m.weather == Weather::Sand && !HasType(*mon, Rock) && !HasType(*mon, Ground) &&
+        if (weather == Weather::Sand && !HasType(*mon, Rock) && !HasType(*mon, Ground) &&
             !HasType(*mon, Steel) && mon->ability != Ab::SandVeil)
         {
           change -= 1 / 16.0f;
         }
-        if (m.weather == Weather::Hail && !HasType(*mon, Ice))
+        if (weather == Weather::Hail && !HasType(*mon, Ice))
           change -= 1 / 16.0f;
         if (mon->status == Burn || mon->status == Poison || mon->status == Toxic || mon->seeded)
           change -= 1 / 8.0f;
@@ -1454,7 +1592,7 @@ float Threat(const State& s, int side, const Mon& user, const Mon& target)
                   std::max(1.0f, target.hp);
     const Effect effect = Effect(Get(slot).effect);
     if (effect == Effect::Recharge || effect == Effect::TwoTurn || effect == Effect::FocusPunch ||
-        effect == Effect::Ohko || (effect == Effect::SolarBeam && s.weather != Weather::Sun))
+        effect == Effect::Ohko || (effect == Effect::SolarBeam && Felt(s) != Weather::Sun))
     {
       share *= 0.5f;
     }
@@ -1578,11 +1716,11 @@ Inputs Describe(const State& s, int side, int slot, const Action& action, bool r
     total += share;
     knockouts += knockout;
     const bool first = SpeedOf(s, *self) > SpeedOf(s, *foe) || move.priority > 0;
-    const float factor = Ignores(*foe, move_slot) ? 0 : Effectiveness(*foe, TypeOf(move_slot));
+    const float factor = FactorOf(s, *foe, move_slot);
     x[34] += knockout * first;
-    x[35] += move.power > 0 && damage <= 0;
-    x[36] += move.power > 0 && factor > 1;
-    x[37] += move.power > 0 && factor < 1;
+    x[35] += HasPower(move) && damage <= 0;
+    x[36] += HasPower(move) && factor > 1;
+    x[37] += HasPower(move) && factor < 1;
     if (move.target == OneFoe)
     {
       x[38] = foe->hp / foe->max_hp;
@@ -1600,7 +1738,7 @@ Inputs Describe(const State& s, int side, int slot, const Action& action, bool r
   }
   x[46] = total;
   x[47] = knockouts;
-  x[48] = move.power > 0 ? std::min(1.0f, total) - std::min(1.0f, best_attack) : 0;
+  x[48] = HasPower(move) ? std::min(1.0f, total) - std::min(1.0f, best_attack) : 0;
   if (move.target == Others && partner)
   {
     const float share = std::min(
@@ -1621,7 +1759,7 @@ Inputs Describe(const State& s, int side, int slot, const Action& action, bool r
     x[55] = self->hp / self->max_hp;
     x[56] = std::min(1.0f, danger.sum);
   }
-  x[57] = move.power <= 0 && move.boost_target == 1;
+  x[57] = !HasPower(move) && move.boost_target == 1;
   x[58] = effect == Effect::FakeOut ? (self->just_in ? 1.0f : -1.0f) : 0;
   x[59] = (effect == Effect::Rain && s.weather == Weather::Rain) ||
           (effect == Effect::Sun && s.weather == Weather::Sun) ||
@@ -1651,7 +1789,7 @@ PairInputs DescribePair(const State& s, int side, const Actions& line, float beh
   };
   const auto leaves = [&](int slot) { return line[slot].kind == Action::Kind::Switch; };
   if (moves[0] && moves[1] && moves[0]->target == OneFoe && moves[1]->target == OneFoe &&
-      moves[0]->power > 0 && moves[1]->power > 0)
+      HasPower(*moves[0]) && HasPower(*moves[1]))
   {
     if (line[0].target == line[1].target)
     {
@@ -1677,14 +1815,14 @@ PairInputs DescribePair(const State& s, int side, const Actions& line, float beh
   {
     if (!moves[i])
       continue;
-    const bool hits_partner = moves[i]->target == Others && moves[i]->power > 0;
+    const bool hits_partner = moves[i]->target == Others && HasPower(*moves[i]);
     const bool partner_guards = is(1 - i, Effect::Protect) || is(1 - i, Effect::Endure);
     x[7] += hits_partner && partner_guards;
     x[8] += hits_partner && !partner_guards && !leaves(1 - i) && mons[1 - i];
     x[9] += hits_partner && leaves(1 - i);
-    x[10] += partner_guards && moves[i]->power > 0 && !hits_partner;
+    x[10] += partner_guards && HasPower(*moves[i]) && !hits_partner;
     x[11] += (is(i, Effect::FollowMe) || is(i, Effect::HelpingHand)) && moves[1 - i] &&
-             moves[1 - i]->power > 0;
+             HasPower(*moves[1 - i]);
   }
   x[12] = (is(0, Effect::Protect) || is(0, Effect::Endure)) &&
           (is(1, Effect::Protect) || is(1, Effect::Endure));
@@ -1792,6 +1930,30 @@ std::vector<size_t> Highest(const std::vector<float>& values, size_t count)
   return out;
 }
 
+// Of several that come in together the slowest brings its weather last. Only those of `one_side`
+// came in, when it is given.
+void SlowestWeather(State* s, int one_side = -1)
+{
+  float slowest = 0;
+  for (int i = 0; i < 2; ++i)
+  {
+    const Side& side = s->sides[i];
+    for (const int index : side.active)
+    {
+      if ((one_side >= 0 && i != one_side) || index < 0 ||
+          BroughtBy(side.mons[index]) == Weather::None)
+      {
+        continue;
+      }
+      const float speed = float(side.mons[index].stats[4]);
+      if (slowest > 0 && speed >= slowest)
+        continue;
+      s->weather = BroughtBy(side.mons[index]);
+      slowest = speed;
+    }
+  }
+}
+
 // Who may come in for whoever fell, and what the field is worth then: as it stands, and where the
 // format asks for it after a good turn of both sides.
 void Replacements(const State& state, int side, std::array<bool, 2> needed,
@@ -1827,6 +1989,8 @@ void Replacements(const State& state, int side, std::array<bool, 2> needed,
         EnterBattle(&after, side, 0, a.to);
       if (b.kind == Action::Kind::Switch)
         EnterBattle(&after, side, 1, b.to);
+      if (both)
+        SlowestWeather(&after, side);
       options->push_back({a, b});
       float score = Judge(after, 0);
       if (const float look = Tune(state.format).replace_look; look > 0)
@@ -1884,6 +2048,7 @@ LeadTable JudgeLeads(const State& state)
           EnterBattle(&s, 1, 0, c);
           EnterBattle(&s, 0, 1, b);
           EnterBattle(&s, 1, 1, d);
+          SlowestWeather(&s);
           const float value = Pressure(s, 0) - Pressure(s, 1);
           sum += value;
           worst = std::min(worst, value);
@@ -1930,8 +2095,15 @@ void FillUnknown(Mon* mon, int level, Format format)
     mon->max_hp = mon->species == 292 ? 1 : float(stat(0, fast ? 20 : 200, 1) + level + 5);
     mon->hp = mon->max_hp;
   }
+  const Usual* realgam = nullptr;
+  if (format == Format::Realgam)
+  {
+    const auto it = std::find_if(std::begin(Realgam::USUAL), std::end(Realgam::USUAL),
+                                 [&](const Usual& x) { return x.species == mon->species; });
+    realgam = it == std::end(Realgam::USUAL) ? nullptr : &*it;
+  }
   if (!mon->ability)
-    mon->ability = species.ability;
+    mon->ability = realgam && realgam->ability ? realgam->ability : species.ability;
 
   const auto add = [&](int id, int type) {
     for (const MoveSlot& slot : mon->moves)
@@ -1949,9 +2121,11 @@ void FillUnknown(Mon* mon, int level, Format format)
     }
   };
   const Typical* usual = species.typical.data();
-  if (format == Format::DoublesOu && DoublesOu::TYPICAL[mon->species][0].move)
+  const bool doubles_ou =
+      format == Format::DoublesOu && DoublesOu::TYPICAL[mon->species][0].move != 0;
+  if (doubles_ou || realgam)
   {
-    usual = DoublesOu::TYPICAL[mon->species];
+    usual = realgam ? realgam->moves.data() : DoublesOu::TYPICAL[mon->species];
     // A Hidden Power that was seen does not tell its type.
     const auto hidden =
         std::find_if(usual, usual + 4, [](const Typical& t) { return t.move == 237; });

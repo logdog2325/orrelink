@@ -18,6 +18,7 @@ enum class Format : std::uint8_t
   OrreColosseum,  // six are shown, four are brought
   DoublesOu,      // all six battle, the first two of the party lead, nothing is shown before
   Ou,             // the same one against one; its choices are not made here
+  Realgam,        // Orre Colosseum with one or two of the restricted legendaries a side
 };
 constexpr bool AllSixBattle(Format format)
 {
@@ -34,6 +35,12 @@ enum class Item : std::uint8_t
   ThickClub,
   TypeBoost,  // item_type
   WhiteHerb,
+  // These only count for their own species.
+  LightBall,
+  DeepSeaTooth,
+  DeepSeaScale,
+  MetalPowder,
+  SoulDew,
 };
 enum class Weather : std::uint8_t
 {

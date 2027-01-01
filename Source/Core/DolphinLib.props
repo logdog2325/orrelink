@@ -505,6 +505,7 @@
     <ClInclude Include="Core\XDPractice\PracticeBot.h" />
     <ClInclude Include="Core\XDPractice\PracticeMode.h" />
     <ClInclude Include="Core\XDPractice\PracticeSession.h" />
+    <ClInclude Include="Core\XDPractice\PracticeSingles.h" />
     <ClInclude Include="Core\XDNetplay\PbrWiimmfi.h" />
     <ClInclude Include="Core\XDNetplay\PbrWiimmfiData.h" />
     <ClInclude Include="DiscIO\Blob.h" />
@@ -1245,6 +1246,7 @@
     <ClCompile Include="Core\XDPractice\PracticeBot.cpp" />
     <ClCompile Include="Core\XDPractice\PracticeMode.cpp" />
     <ClCompile Include="Core\XDPractice\PracticeSession.cpp" />
+    <ClCompile Include="Core\XDPractice\PracticeSingles.cpp" />
     <ClCompile Include="Core\WC24PatchEngine.cpp" />
     <ClCompile Include="Core\XDNetplay\PbrWiimmfi.cpp" />
     <ClCompile Include="DiscIO\Blob.cpp" />

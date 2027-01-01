@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Core/XDPractice/PracticeBot.h"
+#include "Core/XDPractice/PracticeSingles.h"
 
 // Connects the practice bot to a running Pokemon XD (GXXE01) battle. The bot's GBA is a real one
 // with the bot's team in its save, and Tap() says what to press on it. XD asks that GBA for the team
@@ -102,7 +103,8 @@ struct Asked
   // 6 = no PP or no move.
   std::array<int, 4> blocked{};
   bool only_struggle = false;
-  bool trapped = false;
+  // Why it cannot leave: 0 = it can, 1 = a move, 2 = Shadow Tag, 3 = Magnet Pull, 4 = Arena Trap.
+  int trap = 0;
   std::vector<Position> positions;
 };
 // The length in bytes of the question that starts with these, or 0 when it is none. Needs 8 bytes.
@@ -149,6 +151,8 @@ public:
 
   // For logs and tests.
   const State& GetState() const { return m_question.state; }
+  // What the engine of single battles was given.
+  const Singles::State& GetSingles() const { return m_question.singles; }
   int GetAnswered() const { return m_answered; }
   int GetLeftToGba() const { return m_left_to_gba; }
 
@@ -162,6 +166,22 @@ private:
     float hp = 1;
     Status status = Healthy;
     std::vector<int> moves;
+  };
+  // What a player could have written down about a Pokemon over the battle, for single battles.
+  struct Known
+  {
+    int species = 0;
+    bool been_out = false;
+    std::vector<int> moves;  // used
+    std::vector<int> spent;  // PP each of them has cost
+    Status status = Healthy;
+    bool left_ill = false;  // went back with a status
+    int sleep_turns = 0;
+    bool resting = false;
+    int ability = 0;          // once shown
+    std::optional<int> item;  // once shown, 0 = none; by the games' number
+    bool no_choice_band = false;
+    bool no_leftovers = false;
   };
   // What is known about the Pokemon on one of the four positions since it came in.
   struct Position
@@ -181,10 +201,27 @@ private:
     bool seeded = false;
     bool substitute = false;
     bool cannot_leave = false;
+
+    // For single battles.
+    int hp = 0;
+    std::array<int, 4> move_pp{};
+    int item = -1;             // what it really holds; not for the other side's eyes
+    int weather = 0;           // XD's, when it came in
+    int used = 0;              // move, with this item
+    bool new_item = false;     // got through Trick
+    bool hurt = false;         // all through this turn
+    bool acted = false;        // had its move, or came in, since the last question for a turn
+    bool fell_at_end = false;  // of a turn, and not by a move
+    bool came_at_end = false;  // of a turn, for one that fell so
+    bool passing = false;      // asked who Baton Pass brings in
+    int attack_stage = 6;      // as XD counts
+    // XD points at whose item or ability has just shown, and leaves it so for a while.
+    bool item_told = true, ability_told = true;
   };
   struct SideEffects
   {
     int reflect_until = -1, light_screen_until = -1, safeguard_until = -1;
+    int switched_turn = -1;  // a Pokemon was changed by choice
   };
   struct LastMove
   {
@@ -201,6 +238,8 @@ private:
     Asked asked;
     std::vector<int> members;  // of asked.party: the index in the team
     State state;
+    Singles::State singles;  // filled in single battles only
+    bool passing = false;    // Baton Pass: the one that is asked about still stands
     std::array<bool, 2> needed{};
     bool open = false;
     int turn = 0;
@@ -210,6 +249,12 @@ private:
   bool IsOwn(int position) const { return position / 2 == m_side; }
   void Enter(int position, std::uint32_t pokemon, int species, const ReadByte& read);
   void Settle();
+  float SpeedOfLead(int position, int species) const;
+  // For single battles: takes down what the Pokemon on a position shows.
+  void Follow(int position, const ReadByte& read);
+  Known& KnownOf(int side, int species);
+  void AskSingles(const ReadByte& read);
+  void Remember(const std::uint8_t* word);
   void StartBlock();
   bool Ask(const ReadByte& read);
   std::vector<int> FindMembers(const Asked& asked) const;
@@ -219,7 +264,7 @@ private:
   int FirstUsableMove() const;
   bool Replace(std::uint8_t* word) const;
   void GiveLegal(std::uint8_t* word) const;
-  // The single battles' engine is called in these two places only.
+  // The engine of single battles is called in these two places only.
   Action ChooseSingle(const Question& question, std::vector<Line>* weighed) const;
   std::vector<int> OrderSingle(std::uint32_t seed) const;
 
@@ -240,9 +285,12 @@ private:
   std::array<SideEffects, 2> m_sides;
   std::vector<Seen> m_seen;
   std::vector<Status> m_status;  // of the bot's team
+  std::array<std::vector<Known>, 2> m_known;  // by XD's sides
+  std::array<Singles::Past, 16> m_past{};     // the bot's own choices, by turn
   LastMove m_last;
   Weather m_weather = Weather::None;
-  int m_weather_until = -1;  // 0 = it stays
+  int m_weather_until = -1;  // the turn it ends
+  float m_lead_speed = 0;    // of the lead that brought it
 
   Question m_question;
   // The plan for both of the bot's positions, and the turn it was made for.

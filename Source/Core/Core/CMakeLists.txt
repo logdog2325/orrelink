@@ -760,10 +760,14 @@ if(USE_MGBA)
     XDPractice/PracticeBotData.inc
     XDPractice/PracticeHumanData.inc
     XDPractice/PracticeHumanDataDoublesOu.inc
+    XDPractice/PracticeHumanDataOu.inc
+    XDPractice/PracticeHumanDataRealgam.inc
     XDPractice/PracticeMode.cpp
     XDPractice/PracticeMode.h
     XDPractice/PracticeSession.cpp
     XDPractice/PracticeSession.h
+    XDPractice/PracticeSingles.cpp
+    XDPractice/PracticeSingles.h
     XDPractice/PracticeSpecies.inc
     HW/XDBattleRecorder.h
     HW/GBAMoveNames.h

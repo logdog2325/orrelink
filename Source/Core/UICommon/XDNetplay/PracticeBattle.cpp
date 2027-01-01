@@ -67,6 +67,9 @@ Bot::Format BotFormat(int format_key_value)
     return Bot::Format::DoublesOu;
   case FormatRules::FORMAT_OU:
     return Bot::Format::Ou;
+  case FormatRules::FORMAT_REALGAM:
+  case FormatRules::FORMAT_REALGAM_CLASSIC:
+    return Bot::Format::Realgam;
   default:
     return Bot::Format::OrreColosseum;
   }

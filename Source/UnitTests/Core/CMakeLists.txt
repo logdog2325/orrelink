@@ -8,6 +8,12 @@ target_compile_definitions(TeamScreensTest PRIVATE
 add_dolphin_test(PracticeBotTest PracticeBotTest.cpp)
 target_compile_definitions(PracticeBotTest PRIVATE
   XDNETPLAY_SYS_DIR="${CMAKE_SOURCE_DIR}/Data/Sys/XDNetplay/")
+add_dolphin_test(PracticeBotRealgamTest PracticeBotRealgamTest.cpp)
+target_compile_definitions(PracticeBotRealgamTest PRIVATE
+  XDNETPLAY_SYS_DIR="${CMAKE_SOURCE_DIR}/Data/Sys/XDNetplay/")
+add_dolphin_test(PracticeSinglesTest PracticeSinglesTest.cpp)
+target_compile_definitions(PracticeSinglesTest PRIVATE
+  XDNETPLAY_SYS_DIR="${CMAKE_SOURCE_DIR}/Data/Sys/XDNetplay/")
 
 add_dolphin_test(XDBattleRecorderTest XDBattleRecorderTest.cpp)
 

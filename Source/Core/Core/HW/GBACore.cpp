@@ -723,10 +723,12 @@ void Core::HandleEvent(SyncEvent event)
 
   DiagJoyTap(true);
 
+  // The CPU thread may send the next command, with a time of its own, once this one is done.
+  const int transfer_time = m_joybus_command_transfer_time;
   m_command_pending.store(false, std::memory_order_release);
   m_command_pending.notify_one();
 
-  RunFor(m_joybus_command_transfer_time);
+  RunFor(transfer_time);
 }
 
 void Core::RunUntil(u64 gc_ticks)
