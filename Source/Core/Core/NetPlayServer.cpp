@@ -2436,7 +2436,13 @@ bool NetPlayServer::SetupNetSettings()
   settings.strict_settings_sync = Config::Get(Config::NETPLAY_STRICT_SETTINGS_SYNC);
   settings.sync_codes = Config::Get(Config::NETPLAY_SYNC_CODES);
   settings.golf_mode = Config::Get(Config::NETPLAY_NETWORK_MODE) == "golf";
-  settings.use_fma = DoAllPlayersHaveHardwareFMA();
+  std::string slow_players;
+  settings.use_fma = ChooseFMA(&slow_players);
+  if (!slow_players.empty())
+  {
+    SendChatMessage(
+        fmt::format("No FMA support on {}: this battle may run slowly there.", slow_players));
+  }
   settings.hide_remote_gbas = Config::Get(Config::NETPLAY_HIDE_REMOTE_GBAS);
 
   // Unload GameINI to restore things to normal
@@ -2453,9 +2459,24 @@ bool NetPlayServer::DoAllPlayersHaveIPLDump() const
   return std::ranges::all_of(m_players, [](const auto& p) { return p.second.has_ipl_dump; });
 }
 
-bool NetPlayServer::DoAllPlayersHaveHardwareFMA() const
+// Everyone in the room runs the game, watchers included, so everyone counts. A PowerPC console
+// always fuses, and the x86 recompiler calls std::fma when the processor cannot, which gives the
+// same results slowly. So a console in the room turns fusing on for all; slow_players then names
+// those who pay for it.
+bool NetPlayServer::ChooseFMA(std::string* slow_players)
 {
-  return std::ranges::all_of(m_players, [](const auto& p) { return p.second.has_hardware_fma; });
+  std::lock_guard lkp(m_crit.players);
+  bool any_ppc = false;
+  std::vector<std::string> without;
+  for (const auto& p : std::views::values(m_players))
+  {
+    any_ppc |= p.arch == "ppc";
+    if (!p.has_hardware_fma)
+      without.push_back(p.name);
+  }
+  if (any_ppc)
+    *slow_players = fmt::format("{}", fmt::join(without, ", "));
+  return any_ppc || without.empty();
 }
 
 // The room's distinct CPU-architecture classes in join order. The host is pid 1

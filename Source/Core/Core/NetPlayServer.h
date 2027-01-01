@@ -110,7 +110,7 @@ public:
   void SendChatMessage(const std::string& msg);
 
   bool DoAllPlayersHaveIPLDump() const;
-  bool DoAllPlayersHaveHardwareFMA() const;
+  bool ChooseFMA(std::string* slow_players);
   // OrreLink cross-architecture policy (see SetupNetSettings). Non-const: they
   // take m_crit.players, which the const helper above does not.
   bool RoomMixesCpuArchitectures();

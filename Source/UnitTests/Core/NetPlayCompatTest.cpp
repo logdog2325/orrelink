@@ -814,6 +814,29 @@ TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
   EXPECT_EQ(0, m_ui.aborted);
 }
 
+// RawGuest never reports FMA support.
+TEST_F(NetPlayRoom, NoFmaWithoutAConsole)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("x86_64")));
+  const auto settings = StartWith(guest, 0);
+  ASSERT_TRUE(settings) << m_ui.Chat();
+  // A PowerPC host is itself the console.
+  EXPECT_EQ(std::string(NetPlay::LocalCpuArch()) == "ppc", settings->use_fma);
+}
+
+TEST_F(NetPlayRoom, FmaWithAConsole)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("ppc")));
+  const auto settings = StartWith(guest, 0);
+  ASSERT_TRUE(settings) << m_ui.Chat();
+  EXPECT_TRUE(settings->use_fma);
+  EXPECT_TRUE(Eventually([&] {
+    return m_ui.Chat().find("this battle may run slowly there") != std::string::npos;
+  })) << m_ui.Chat();
+}
+
 TEST_F(NetPlayRoom, DifferentPatchesStopTheStart)
 {
   RawGuest guest(m_server->GetPort());
