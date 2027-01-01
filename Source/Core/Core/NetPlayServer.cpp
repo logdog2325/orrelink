@@ -1387,6 +1387,9 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
     constexpr size_t MAX_TEAM_TEXT = 16 * 1024;
     std::string result;   // for the room: "<name> submitted a team: <result>"
     std::string refusal;  // for the sender only
+    // The team itself was refused. The reason can name a Pokemon of it, so only the sender and
+    // the host, whose machine checked it, get to read it.
+    bool team_refused = false;
     bool seats_changed = false;
     bool staged;
     {
@@ -1426,6 +1429,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
         const XdTeamResult submitted = m_dialog->OnTeamSubmission(
             player.name, text, XdTeamTarget{.device = seat - 1, .stage_serial = serial});
         result = submitted.line;
+        team_refused = !submitted.applied;
         if (submitted.applied)
         {
           std::lock_guard lkp(m_crit.players);
@@ -1490,6 +1494,7 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
         if (m_dialog)
           submitted = m_dialog->OnTeamSubmission(player.name, text, XdTeamTarget{});
         result = submitted.line;
+        team_refused = !submitted.applied;
         // Recorded even when the injection failed: after the reset above the slot holds only the
         // host's data or this sender's, and OnTeamSubmission already stashed this sender's model.
         m_xd_slot_owner = player.xd_serial;
@@ -1506,8 +1511,19 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
     if (!refusal.empty())
       SendResponseToPlayer(player, MessageID::ChatMessage, PlayerId{0}, refusal);
     // Every client shows this line, the host's own included, so the host UI is not told directly.
-    if (!result.empty())
+    if (!result.empty() && !team_refused)
       SendChatMessage(fmt::format("{} submitted a team: {}", player.name, result));
+    if (!result.empty() && team_refused)
+    {
+      std::lock_guard lkp(m_crit.players);
+      for (const Client& client : std::views::values(m_players))
+      {
+        const bool knows = client.pid == player.pid || client.IsHost();
+        SendResponseToPlayer(client, MessageID::ChatMessage, PlayerId{0},
+                             fmt::format("{} submitted a team: {}", player.name,
+                                         knows ? result : std::string("team refused")));
+      }
+    }
   }
   break;
 

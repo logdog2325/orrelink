@@ -879,6 +879,43 @@ TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
   EXPECT_EQ(in, submit(false));
 }
 
+TEST_F(NetPlayRoom, RefusalReasonIsNotForEverybody)
+{
+  RawGuest guest(m_server->GetPort());
+  ASSERT_EQ(NetPlay::ConnectionError::NoError, guest.Join(Hello("arm64")));
+  TestUI watcher_ui;
+  watcher_ui.game = m_ui.game;
+  NetPlay::NetPlayClient watcher("127.0.0.1", m_server->GetPort(), &watcher_ui, "Watcher",
+                                 NetPlay::NetTraversalConfig{});
+  ASSERT_TRUE(watcher.IsConnected()) << watcher_ui.Chat();
+
+  m_ui.SetTeamResult({.applied = false, .line = "team not applied - Mewtwo is banned"});
+  sf::Packet team;
+  team << NetPlay::MessageID::TeamData << std::string("made up");
+  guest.Send(team);
+  std::string told;
+  EXPECT_TRUE(guest.WaitFor([&](sf::Packet& packet) {
+    NetPlay::MessageID id;
+    packet >> id;
+    if (id != NetPlay::MessageID::ChatMessage)
+      return false;
+    NetPlay::PlayerId from;
+    packet >> from >> told;
+    return told.find("submitted a team") != std::string::npos;
+  }));
+  EXPECT_NE(std::string::npos, told.find("Mewtwo")) << told;
+  EXPECT_TRUE(Eventually([&] { return m_ui.Chat().find("Mewtwo") != std::string::npos; }));
+  EXPECT_TRUE(Eventually(
+      [&] { return watcher_ui.Chat().find("team refused") != std::string::npos; }));
+  EXPECT_EQ(std::string::npos, watcher_ui.Chat().find("Mewtwo")) << watcher_ui.Chat();
+
+  // An accepted one is announced to the whole room as before.
+  m_ui.SetTeamResult({.applied = true, .line = "6 Pokemon written"});
+  guest.Send(team);
+  EXPECT_TRUE(Eventually(
+      [&] { return watcher_ui.Chat().find("6 Pokemon written") != std::string::npos; }));
+}
+
 TEST_F(NetPlayRoom, MixedRoomStartsInSingleCore)
 {
   RawGuest guest(m_server->GetPort());
