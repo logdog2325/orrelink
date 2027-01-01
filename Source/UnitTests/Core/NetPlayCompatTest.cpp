@@ -834,6 +834,16 @@ TEST_F(NetPlayRoom, ClosingDoesNotHang)
   EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(3));
 }
 
+// Nobody else is in the room, so nothing is left to wait for.
+TEST_F(NetPlayRoom, ClosingAnEmptyRoomIsQuick)
+{
+  m_client.reset();
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  const auto start = std::chrono::steady_clock::now();
+  m_server.reset();
+  EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));
+}
+
 TEST_F(NetPlayRoom, OnlyAnAcceptedTeamIsIn)
 {
   RawGuest guest(m_server->GetPort());

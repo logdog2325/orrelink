@@ -251,8 +251,9 @@ void DisconnectPeers(ENetHost* host)
   {
     ENetEvent event;
     const int result = enet_host_service(host, &event, 10);
+    // ENet stops at the first peer whose send fails; the others get their turn in the next round.
     if (result < 0)
-      break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
     if (result > 0 && event.type == ENET_EVENT_TYPE_RECEIVE)
       enet_packet_destroy(event.packet);
   }
@@ -277,6 +278,7 @@ NetPlayServer::~NetPlayServer()
   if (is_connected)
   {
     m_do_loop = false;
+    Common::ENet::WakeupThread(m_server);  // it may sleep for a second otherwise
     m_chunked_data_event.Set();
     m_chunked_data_complete_event.Set();
     if (m_chunked_data_thread.joinable())
