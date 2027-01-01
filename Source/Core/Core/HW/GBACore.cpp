@@ -5,6 +5,9 @@
 
 #include "Core/HW/GBACore.h"
 
+#include <chrono>
+#include <ctime>
+
 #include <mgba-util/vfs.h>
 #include <mgba/core/log.h>
 #include <mgba/core/timing.h>
@@ -34,6 +37,7 @@
 #include "Core/Config/MainSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
+#include "Core/HW/EXI/EXI_DeviceIPL.h"
 #include "Core/HW/GBADetectLog.h"
 #include "Core/HW/SystemTimers.h"
 #include "Core/Host.h"
@@ -219,6 +223,8 @@ bool Core::Start(u64 gc_ticks)
     return false;
   }
   m_core->init(m_core);
+  if (NetPlay::IsNetPlayRunning())
+    SetNetPlayRTC();
 
   mCoreInitConfig(m_core, "dolphin");
   mCoreConfigSetValue(&m_core->config, "idleOptimization", "detect");
@@ -455,6 +461,46 @@ bool Core::LoadSave(const char* save_path)
   }
 
   return true;
+}
+
+u64 NetPlayRTCStart(u64 host_time)
+{
+  constexpr u64 DAY = 24 * 60 * 60;
+  return host_time / DAY * DAY + DAY / 2;
+}
+
+time_t LocalTimeShowing(u64 civil_seconds)
+{
+  const std::chrono::sys_seconds time{std::chrono::seconds(civil_seconds)};
+  const auto day = std::chrono::floor<std::chrono::days>(time);
+  const std::chrono::year_month_day date{day};
+  const std::chrono::hh_mm_ss clock{time - day};
+  std::tm local{};
+  local.tm_year = static_cast<int>(date.year()) - 1900;
+  local.tm_mon = static_cast<int>(static_cast<unsigned>(date.month())) - 1;
+  local.tm_mday = static_cast<int>(static_cast<unsigned>(date.day()));
+  local.tm_hour = static_cast<int>(clock.hours().count());
+  local.tm_min = static_cast<int>(clock.minutes().count());
+  local.tm_sec = static_cast<int>(clock.seconds().count());
+  local.tm_isdst = -1;
+  return std::mktime(&local);
+}
+
+void Core::SetNetPlayRTC()
+{
+  m_netplay_rtc = {};
+  m_netplay_rtc.core = m_core;
+  m_netplay_rtc.start = NetPlayRTCStart(ExpansionInterface::CEXIIPL::NetPlay_GetEmulatedTime());
+  // On the GBA's event thread, when the game latches the clock.
+  m_netplay_rtc.unixTime = [](mRTCSource* source) -> time_t {
+    const auto* rtc = static_cast<NetPlayRTC*>(source);
+    const u64 cycles = u64{rtc->core->frameCounter(rtc->core)} *
+                       static_cast<u64>(rtc->core->frameCycles(rtc->core));
+    return LocalTimeShowing(rtc->start +
+                            cycles / static_cast<u64>(rtc->core->frequency(rtc->core)));
+  };
+  mCoreSetRTC(m_core, &m_netplay_rtc);
+  GBADetectLog::LogEvent(m_device_number, 0, "rtc", fmt::format("start={}", m_netplay_rtc.start));
 }
 
 void Core::SetSIODriver()

@@ -58,5 +58,10 @@ extern const Info<bool> NETPLAY_HIDE_REMOTE_GBAS;
 // the HLE deterministic clock (Core/HLE/HLE_XD.cpp) instead. Same-arch rooms are never
 // touched.
 extern const Info<bool> NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH;
+// OrreLink EXPERIMENT, host side, INI only: keep the host's dual core setting in a mixed Pokemon XD
+// room instead of forcing single core. Netplay always runs dual core with the deterministic GPU
+// thread, and cpu_thread is host-synced, so every machine uses the same mode. Never applies to a
+// Multi battle. See KeepDualCoreInMixedRoom in NetPlayServer.cpp for the video settings it needs.
+extern const Info<bool> NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE;
 
 }  // namespace Config

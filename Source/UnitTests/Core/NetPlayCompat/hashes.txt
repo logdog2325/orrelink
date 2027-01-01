@@ -1,0 +1,5 @@
+xd-context seed=44a95854 jb=ae1f2846 flags=78849001 ctx=804a1744 crcA=e3e9c727 crcB=6641a3e3 crcC=8ac1683f hash=c2ab8c77
+xd-slot seed=44a95854 jb=ae1f2846 flags=78849001 ctx=804aaaa8 crcA=e3e9c727 crcB=8086bc35 crcC=8ac1683f hash=cdcb5756
+xd-no-battle seed=44a95854 jb=ae1f2846 flags=78849001 ctx=00000000 crcA=e3e9c727 crcB=00000000 crcC=8ac1683f hash=8a6d5b3d
+pads gc=385231f8 gc+gba+gba=36e5660b
+patches crc32=7be41ecf patches=1 lines=1

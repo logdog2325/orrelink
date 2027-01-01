@@ -531,6 +531,7 @@ private:
   void OnSyncSaveDataWii(sf::Packet& packet);
   void OnSyncSaveDataGBA(sf::Packet& packet);
   void OnSyncCodes(sf::Packet& packet);
+  void OnPatchCheck(sf::Packet& packet);
   void OnSyncCodesNotify();
   void OnSyncCodesNotifyGecko(sf::Packet& packet);
   void OnSyncCodesDataGecko(sf::Packet& packet);

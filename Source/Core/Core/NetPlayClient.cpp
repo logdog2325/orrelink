@@ -79,6 +79,8 @@
 #include "Core/IOS/Uids.h"
 #include "Core/Movie.h"
 #include "Core/NetPlayCommon.h"
+#include "Core/NetPlayPackets.h"
+#include "Core/PatchEngine.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/SyncIdentifier.h"
 #include "Core/System.h"
@@ -420,13 +422,8 @@ bool NetPlayClient::Connect()
 
   // send connect message
   sf::Packet packet;
-  packet << Common::GetScmRevGitStr();
-  // The Revision column in every room UI then reads e.g. "... Mac arm64" /
-  // "... Win x86_64" with no UI change; the separate arch field below is what
-  // the host's cross-architecture policy uses (NetPlayServer::SetupNetSettings).
-  packet << Common::GetNetplayDolphinVer() + " " + LocalCpuArch();
-  packet << m_player_name;
-  packet << std::string(LocalCpuArch());
+  const ConnectRequest request = LocalConnectRequest(m_player_name);
+  WriteConnectRequest(packet, request);
   Send(packet);
   enet_host_flush(m_client);
   sf::Packet rpac;
@@ -484,7 +481,7 @@ bool NetPlayClient::Connect()
     Player player;
     player.name = m_player_name;
     player.pid = m_pid;
-    player.revision = Common::GetNetplayDolphinVer() + " " + LocalCpuArch();
+    player.revision = request.revision;
 
     // add self to player list
     m_players[m_pid] = player;
@@ -651,6 +648,10 @@ void NetPlayClient::OnData(sf::Packet& packet)
 
   case MessageID::SyncCodes:
     OnSyncCodes(packet);
+    break;
+
+  case MessageID::PatchCheck:
+    OnPatchCheck(packet);
     break;
 
   case MessageID::ComputeGameDigest:
@@ -1233,121 +1234,29 @@ void NetPlayClient::OnStartGame(sf::Packet& packet)
 
     INFO_LOG_FMT(NETPLAY, "Start of game {}", m_selected_game.game_id);
 
-    packet >> m_current_game;
-    packet >> m_net_settings.cpu_thread;
-    packet >> m_net_settings.cpu_core;
-    packet >> m_net_settings.enable_cheats;
-    packet >> m_net_settings.enable_hardcore;
-    packet >> m_net_settings.selected_language;
-    packet >> m_net_settings.override_region_settings;
-    packet >> m_net_settings.dsp_enable_jit;
-    packet >> m_net_settings.dsp_hle;
-    packet >> m_net_settings.ram_override_enable;
-    packet >> m_net_settings.mem1_size;
-    packet >> m_net_settings.mem2_size;
-    packet >> m_net_settings.fallback_region;
-    packet >> m_net_settings.allow_sd_writes;
-    packet >> m_net_settings.oc_enable;
-    packet >> m_net_settings.oc_factor;
-    packet >> m_net_settings.vi_oc_enable;
-    packet >> m_net_settings.vi_oc_factor;
-
-    for (auto slot : ExpansionInterface::SLOTS)
-      packet >> m_net_settings.exi_device[slot];
-
-    packet >> m_net_settings.memcard_size_override;
-
-    for (u32& value : m_net_settings.sysconf_settings)
-      packet >> value;
-
-    packet >> m_net_settings.efb_access_enable;
-    packet >> m_net_settings.bbox_enable;
-    packet >> m_net_settings.force_progressive;
-    packet >> m_net_settings.efb_to_texture_enable;
-    packet >> m_net_settings.xfb_to_texture_enable;
-    packet >> m_net_settings.disable_copy_to_vram;
-    packet >> m_net_settings.immediate_xfb_enable;
-    packet >> m_net_settings.efb_emulate_format_changes;
-    packet >> m_net_settings.safe_texture_cache_color_samples;
-    packet >> m_net_settings.perf_queries_enable;
-    packet >> m_net_settings.float_exceptions;
-    packet >> m_net_settings.divide_by_zero_exceptions;
-    packet >> m_net_settings.fprf;
-    packet >> m_net_settings.accurate_nans;
-    packet >> m_net_settings.accurate_fmadds;
-    packet >> m_net_settings.disable_icache;
-    packet >> m_net_settings.sync_on_skip_idle;
-    packet >> m_net_settings.sync_gpu;
-    packet >> m_net_settings.sync_gpu_max_distance;
-    packet >> m_net_settings.sync_gpu_min_distance;
-    packet >> m_net_settings.sync_gpu_overclock;
-    packet >> m_net_settings.jit_follow_branch;
-    packet >> m_net_settings.fast_disc_speed;
-    packet >> m_net_settings.mmu;
-    packet >> m_net_settings.fastmem;
-    packet >> m_net_settings.skip_ipl;
-    packet >> m_net_settings.load_ipl_dump;
-    packet >> m_net_settings.vertex_rounding;
-    packet >> m_net_settings.internal_resolution;
-    packet >> m_net_settings.efb_scaled_copy;
-    packet >> m_net_settings.fast_depth_calc;
-    packet >> m_net_settings.enable_pixel_lighting;
-    packet >> m_net_settings.widescreen_hack;
-    packet >> m_net_settings.force_texture_filtering;
-    packet >> m_net_settings.max_anisotropy;
-    packet >> m_net_settings.force_true_color;
-    packet >> m_net_settings.disable_copy_filter;
-    packet >> m_net_settings.disable_fog;
-    packet >> m_net_settings.arbitrary_mipmap_detection;
-    packet >> m_net_settings.arbitrary_mipmap_detection_threshold;
-    packet >> m_net_settings.enable_gpu_texture_decoding;
-    packet >> m_net_settings.defer_efb_copies;
-    packet >> m_net_settings.efb_access_tile_size;
-    packet >> m_net_settings.efb_access_defer_invalidation;
-    packet >> m_net_settings.savedata_load;
-    packet >> m_net_settings.savedata_write;
-    packet >> m_net_settings.savedata_sync_all_wii;
+    StartGameInfo info;
+    ReadStartGame(packet, info, m_net_settings);
+    m_current_game = info.current_game;
+    m_initial_rtc = info.initial_rtc;
     if (!m_net_settings.savedata_load)
     {
       m_net_settings.savedata_write = false;
       m_net_settings.savedata_sync_all_wii = false;
     }
-    packet >> m_net_settings.strict_settings_sync;
-
-    m_initial_rtc = Common::PacketReadU64(packet);
-
-    packet >> m_net_settings.save_data_region;
-    packet >> m_net_settings.sync_codes;
-
-    packet >> m_net_settings.golf_mode;
-    packet >> m_net_settings.use_fma;
-    packet >> m_net_settings.hide_remote_gbas;
-
-    for (size_t i = 0; i < sizeof(m_net_settings.sram); ++i)
-      packet >> m_net_settings.sram[i];
-
-    // OrreLink v1.5.11 -- LAST fields, same order as NetPlayServer::StartGame.
-    packet >> m_net_settings.xd_deterministic_clock;
-    packet >> m_net_settings.xd_clock_salt;
-    packet >> m_net_settings.xd_rng_seed;
-    // XD multi battles: after xd_rng_seed, last of all (NetPlayServer::StartGame).
-    packet >> m_net_settings.xd_multi_p1;
-    packet >> m_net_settings.xd_boot_copies;
 
     // Never let PowerPC.cpp's silent fallback pick a core nobody announced. A host on the
     // other architecture names a JIT this build cannot construct: with the XD clock on that
     // is expected and this machine's own recompiler is the right answer; without it, use the
     // one core every platform has and say so.
-    if (std::ranges::find(PowerPC::AvailableCPUCores(), m_net_settings.cpu_core) ==
-        PowerPC::AvailableCPUCores().end())
+    const bool clock = m_net_settings.xd_deterministic_clock;
+    const PowerPC::CPUCore core = LocalCoreFor(m_net_settings.cpu_core, clock);
+    if (core != m_net_settings.cpu_core)
     {
-      const bool clock = m_net_settings.xd_deterministic_clock;
       m_dialog->AppendChat(fmt::format(
           "Host asked for CPU core {} which this build cannot run; using {}.",
           static_cast<int>(m_net_settings.cpu_core),
           clock ? "this machine's recompiler (XD clock on)" : "the Cached Interpreter"));
-      m_net_settings.cpu_core =
-          clock ? PowerPC::DefaultCPUCore() : PowerPC::CPUCore::CachedInterpreter;
+      m_net_settings.cpu_core = core;
     }
 
     m_net_settings.is_hosting = m_local_player->IsHost();
@@ -1990,6 +1899,22 @@ void NetPlayClient::OnSyncSaveDataGBA(sf::Packet& packet)
 
   const bool success = DecompressPacketIntoFile(packet, path);
   SyncSaveDataResponse(success);
+}
+
+// The host is about to start: say which OnFrame patches this machine would run.
+void NetPlayClient::OnPatchCheck(sf::Packet& packet)
+{
+  u32 token = 0;
+  packet >> token;
+  const PatchEngine::PatchFingerprint local =
+      PatchEngine::FingerprintGamePatches(m_selected_game.game_id, m_selected_game.revision);
+
+  sf::Packet response_packet;
+  response_packet << MessageID::PatchCheck;
+  response_packet << token;
+  response_packet << local.crc32;
+  response_packet << local.patches;
+  Send(response_packet);
 }
 
 void NetPlayClient::OnSyncCodes(sf::Packet& packet)
@@ -3114,36 +3039,6 @@ constexpr u32 SPEC_GAP_LATE_MS = 100;
 u32 SpecEntries(u32 ms, u32 polls_per_sec)
 {
   return (ms * polls_per_sec + 999) / 1000;
-}
-
-// FNV-1a step over one byte.
-u32 MixByte(u32 h, u32 b)
-{
-  return (h ^ (b & 0xFF)) * 16777619u;
-}
-
-// One popped pad entry, field by field in a fixed order (no type punning), exactly the fields
-// AddPadStateToPacket sends: a GBA pad's analog fields never travel, so they differ between the
-// owner's copy and everyone else's and must not count.
-u32 MixPadEntry(u32 h, int pad_nb, const GCPadStatus& pad, bool gba)
-{
-  if (h == 0)
-    h = 2166136261u;
-  h = MixByte(h, static_cast<u32>(pad_nb));
-  h = MixByte(h, pad.button);
-  h = MixByte(h, static_cast<u32>(pad.button) >> 8);
-  if (!gba)
-  {
-    for (const u32 v : {static_cast<u32>(pad.analogA), static_cast<u32>(pad.analogB),
-                        static_cast<u32>(pad.stickX), static_cast<u32>(pad.stickY),
-                        static_cast<u32>(pad.substickX), static_cast<u32>(pad.substickY),
-                        static_cast<u32>(pad.triggerLeft), static_cast<u32>(pad.triggerRight),
-                        static_cast<u32>(pad.isConnected ? 1 : 0)})
-    {
-      h = MixByte(h, v);
-    }
-  }
-  return h;
 }
 
 u32 SpectatorReserveForPing(u32 ping_ms, u32 polls_per_sec)

@@ -62,5 +62,7 @@ const Info<bool> NETPLAY_GOLF_MODE_OVERLAY{{System::Main, "NetPlay", "GolfModeOv
 const Info<bool> NETPLAY_HIDE_REMOTE_GBAS{{System::Main, "NetPlay", "HideRemoteGBAs"}, false};
 const Info<bool> NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH{
     {System::Main, "NetPlay", "ForceCommonCoreOnMixedArch"}, false};
+const Info<bool> NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE{
+    {System::Main, "NetPlay", "ExperimentalMixedDualCore"}, false};
 
 }  // namespace Config

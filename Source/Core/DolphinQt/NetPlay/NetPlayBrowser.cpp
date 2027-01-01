@@ -19,9 +19,9 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
-#include "Common/Version.h"
 
 #include "Core/Config/NetplaySettings.h"
+#include "Core/NetPlayProto.h"
 
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
@@ -156,7 +156,7 @@ void NetPlayBrowser::Refresh()
   std::map<std::string, std::string> filters;
 
   if (m_check_hide_incompatible->isChecked())
-    filters["version"] = Common::GetScmDescStr();
+    filters["version"] = NetPlay::COMPAT_ID;
 
   if (!m_edit_name->text().isEmpty())
     filters["name"] = m_edit_name->text().toStdString();
@@ -242,9 +242,9 @@ void NetPlayBrowser::UpdateList()
     auto* in_game = new QTableWidgetItem(entry.in_game ? tr("Yes") : tr("No"));
     auto* game_id = new QTableWidgetItem(QString::fromStdString(entry.game_id));
     auto* player_count = new QTableWidgetItem(QStringLiteral("%1").arg(entry.player_count));
-    auto* version = new QTableWidgetItem(QString::fromStdString(entry.version));
-
-    const bool enabled = Common::GetScmDescStr() == entry.version;
+    const bool enabled = entry.version == NetPlay::COMPAT_ID;
+    auto* version =
+        new QTableWidgetItem(enabled ? tr("Compatible") : QString::fromStdString(entry.version));
 
     for (const auto& item : {region, name, password, in_game, game_id, player_count, version})
       item->setFlags(enabled ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags);

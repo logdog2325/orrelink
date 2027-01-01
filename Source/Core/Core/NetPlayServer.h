@@ -25,6 +25,7 @@
 #include "Common/Timer.h"
 #include "Common/TraversalClient.h"
 #include "Core/NetPlayProto.h"
+#include "Core/PatchEngine.h"
 #include "Core/SyncIdentifier.h"
 #include "UICommon/NetPlayIndex.h"
 
@@ -293,6 +294,8 @@ private:
   std::optional<SaveSyncInfo> CollectSaveSyncInfo();
   bool SyncSaveData(const SaveSyncInfo& sync_info);
   bool SyncCodes();
+  void StartPatchCheck();
+  void OnPatchCheckReply(const Client& player, sf::Packet& packet);
   void CheckSyncAndStartGame();
 
   u64 GetInitialNetPlayRTC() const;
@@ -388,6 +391,13 @@ private:
   unsigned int m_codes_synced_players = 0;
   bool m_saves_synced = true;
   bool m_codes_synced = true;
+  // The OnFrame patch comparison of the current start (StartPatchCheck).
+  std::atomic<bool> m_patches_checked{true};
+  std::atomic<u32> m_patch_check_token{0};
+  PatchEngine::PatchFingerprint m_patch_fingerprint;
+  // ---NETPLAY--- thread only.
+  u32 m_patch_replies_token = 0;
+  std::set<PlayerId> m_patch_replies;
   std::atomic<bool> m_start_pending{false};
   bool m_host_input_authority = false;
   PlayerId m_current_golfer = 1;

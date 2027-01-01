@@ -1,0 +1,33 @@
+Name: Tester
+Model: 12
+RaiseLevel100: 1
+
+Compat One (Metagross) @ Leftovers
+Ability: Clear Body
+Level: 100
+Adamant Nature
+EVs: 252 HP / 252 Atk / 4 SpD
+- Meteor Mash
+- Earthquake
+- Explosion
+- Protect
+
+Starmie @ Lum Berry
+Ability: Natural Cure
+Level: 50
+Timid Nature
+EVs: 4 HP / 252 SpA / 252 Spe
+IVs: 0 Atk
+- Surf
+- Thunderbolt
+- Ice Beam
+- Recover
+
+Milotic (F) @ Sitrus Berry
+Ability: Marvel Scale
+Level: 77
+Shiny: Yes
+Calm Nature
+Happiness: 10
+- Surf
+- Toxic

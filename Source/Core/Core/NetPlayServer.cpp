@@ -68,6 +68,8 @@
 #include "Core/IOS/Uids.h"
 #include "Core/NetPlayClient.h"  //for NetPlayUI
 #include "Core/NetPlayCommon.h"
+#include "Core/NetPlayPackets.h"
+#include "Core/PatchEngine.h"
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/SyncIdentifier.h"
 #include "Core/System.h"
@@ -628,10 +630,13 @@ static void SendSyncIdentifier(sf::Packet& spac, const SyncIdentifier& sync_iden
 // called from ---NETPLAY--- thread
 ConnectionError NetPlayServer::OnConnect(ENetPeer* incoming_connection, sf::Packet& received_packet)
 {
-  std::string netplay_version;
-  received_packet >> netplay_version;
-  if (netplay_version != Common::GetScmRevGitStr())
+  const ConnectRequest request = ReadConnectRequest(received_packet);
+  if (request.compat_id != COMPAT_ID)
+  {
+    INFO_LOG_FMT(NETPLAY, "Refused a joiner: compatibility id {:.40}, this build has {}.",
+                 request.compat_id, COMPAT_ID);
     return ConnectionError::VersionMismatch;
+  }
 
   // m_xd_frozen: an XD Start has claimed the seats and is writing the pad map, and a joiner
   // assigned a pad slot now (AssignNewUserAPad) could land in it before m_start_pending rises.
@@ -646,12 +651,21 @@ ConnectionError NetPlayServer::OnConnect(ENetPeer* incoming_connection, sf::Pack
   new_player.pid = GiveFirstAvailableIDTo(incoming_connection);
   new_player.socket = incoming_connection;
 
-  received_packet >> new_player.revision;
-  received_packet >> new_player.name;
-  received_packet >> new_player.arch;  // absent -> stays "" -> treated as "other"
+  new_player.revision = request.revision;
+  new_player.name = request.player_name;
+  new_player.arch = request.arch;  // absent -> stays "" -> treated as "other"
 
   if (StringUTF8CodePointCount(new_player.name) > MAX_NAME_LENGTH)
     return ConnectionError::NameTooLong;
+
+  // Builds with the same COMPAT_ID may differ, so the log says which ones met.
+  const std::string build_line =
+      fmt::format("player-build pid={} arch={:.16} orrelink={:.16} git={:.40}", new_player.pid,
+                  request.arch, request.app_version, request.git_revision);
+  INFO_LOG_FMT(NETPLAY, "{}", build_line);
+#ifdef HAS_LIBMGBA
+  GBADetectLog::LogPostSession(build_line);
+#endif
 
   // A fresh serial and the back of the line for the XD opponent seat, rejoiners included, so a
   // reused pid never inherits a seat or a submitted team.
@@ -2101,6 +2115,10 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
   }
   break;
 
+  case MessageID::PatchCheck:
+    OnPatchCheckReply(player, packet);
+    break;
+
   default:
     PanicAlertFmtT("Unknown message with id:{0} received from player:{1} Kicking player!",
                    static_cast<u8>(mid), player.pid);
@@ -2188,6 +2206,25 @@ bool NetPlayServer::AbortGameDigest()
   return true;
 }
 
+// EXPERIMENT (NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE, off by default). With the deterministic GPU
+// thread the CPU thread raises the finish and token interrupts itself, so their timing does not
+// depend on the host GPU. Bounding box and performance query reads wait for the GPU thread
+// (FifoManager::SyncGPU). EFB reads and EFB/XFB copies to RAM do not: the game could see them
+// before or after the GPU thread got there, so any of them keeps the room on single core. The game
+// INI layers are loaded here.
+static bool KeepDualCoreInMixedRoom(std::string* why_not)
+{
+  if (!Config::Get(Config::NETPLAY_EXPERIMENTAL_MIXED_DUAL_CORE))
+    return false;
+  if (Config::Get(Config::GFX_HACK_EFB_ACCESS_ENABLE))
+    *why_not = "EFB access from the CPU is on";
+  else if (!Config::Get(Config::GFX_HACK_SKIP_EFB_COPY_TO_RAM))
+    *why_not = "EFB copies go to RAM";
+  else if (!Config::Get(Config::GFX_HACK_SKIP_XFB_COPY_TO_RAM))
+    *why_not = "XFB copies go to RAM";
+  return why_not->empty();
+}
+
 // called from ---GUI--- thread
 bool NetPlayServer::SetupNetSettings()
 {
@@ -2234,6 +2271,7 @@ bool NetPlayServer::SetupNetSettings()
     const bool safest = Config::Get(Config::NETPLAY_FORCE_COMMON_CORE_ON_MIXED_ARCH);
     const bool is_xd = game->GetGameID() == "GXXE01";
     const std::string archs = DescribeRoomArchitectures();
+    bool keep_dual_core = false;
     std::string line;
     if (mixed && safest && settings.cpu_core != PowerPC::CPUCore::Interpreter)
     {
@@ -2247,10 +2285,15 @@ bool NetPlayServer::SetupNetSettings()
       settings.xd_deterministic_clock = true;
       settings.xd_clock_salt = Common::Random::GenerateValue<u32>();
       settings.xd_rng_seed = Common::Random::GenerateValue<u32>();
+      std::string why_not;
+      keep_dual_core =
+          !settings.xd_multi_p1 && settings.cpu_thread && KeepDualCoreInMixedRoom(&why_not);
+      if (!why_not.empty())
+        SendChatMessage(fmt::format("Dual core experiment is off this battle: {}.", why_not));
       line = fmt::format("Mixed CPU architectures ({}): recompilers stay on; OrreLink serves XD's "
                          "clock this battle so both sides compute identical results (main menu "
-                         "skipped, dual core off).",
-                         archs);
+                         "skipped, dual core {}).",
+                         archs, keep_dual_core ? "ON as an experiment" : "off");
     }
     else if (mixed)
     {
@@ -2261,7 +2304,7 @@ bool NetPlayServer::SetupNetSettings()
     // v1.5.12: the field clock's game-visible values depend on GPU completion landing in the
     // same VI field on every client -- deterministic in single core only. cpu_thread is
     // host-synced (NetPlayConfigLoader), so pinning it here covers every client.
-    if (settings.xd_deterministic_clock)
+    if (settings.xd_deterministic_clock && !keep_dual_core)
       settings.cpu_thread = false;
     // A Multi battle runs single core in every room: the port-1 device switches at a pad pop
     // and the GBA links are timed against the emulated CPU, so no GPU thread may shift either.
@@ -2476,6 +2519,11 @@ bool NetPlayServer::RequestStartGame()
 
   bool start_now = true;
 
+  // Lowered before anything is sent and answered last, so no early save or code reply can start the
+  // game ahead of it.
+  const bool check_patches = m_players.size() > 1;
+  m_patches_checked = !check_patches;
+
   if (m_settings.savedata_load)
   {
     auto save_sync_info = CollectSaveSyncInfo();
@@ -2521,6 +2569,13 @@ bool NetPlayServer::RequestStartGame()
       m_start_pending = false;
       return false;
     }
+  }
+
+  if (check_patches)
+  {
+    start_now = false;
+    m_start_pending = true;
+    StartPatchCheck();
   }
 
   if (start_now)
@@ -2601,101 +2656,9 @@ bool NetPlayServer::StartGame()
   InitSRAM(&m_settings.sram, SConfig::GetInstance().m_strSRAM);
 
   // tell clients to start game
+  m_settings.save_data_region = region;
   sf::Packet spac;
-  spac << MessageID::StartGame;
-  spac << m_current_game;
-  spac << m_settings.cpu_thread;
-  spac << m_settings.cpu_core;
-  spac << m_settings.enable_cheats;
-  spac << m_settings.enable_hardcore;
-  spac << m_settings.selected_language;
-  spac << m_settings.override_region_settings;
-  spac << m_settings.dsp_enable_jit;
-  spac << m_settings.dsp_hle;
-  spac << m_settings.ram_override_enable;
-  spac << m_settings.mem1_size;
-  spac << m_settings.mem2_size;
-  spac << m_settings.fallback_region;
-  spac << m_settings.allow_sd_writes;
-  spac << m_settings.oc_enable;
-  spac << m_settings.oc_factor;
-  spac << m_settings.vi_oc_enable;
-  spac << m_settings.vi_oc_factor;
-
-  for (auto slot : ExpansionInterface::SLOTS)
-    spac << static_cast<int>(m_settings.exi_device[slot]);
-
-  spac << m_settings.memcard_size_override;
-
-  for (u32 value : m_settings.sysconf_settings)
-    spac << value;
-
-  spac << m_settings.efb_access_enable;
-  spac << m_settings.bbox_enable;
-  spac << m_settings.force_progressive;
-  spac << m_settings.efb_to_texture_enable;
-  spac << m_settings.xfb_to_texture_enable;
-  spac << m_settings.disable_copy_to_vram;
-  spac << m_settings.immediate_xfb_enable;
-  spac << m_settings.efb_emulate_format_changes;
-  spac << m_settings.safe_texture_cache_color_samples;
-  spac << m_settings.perf_queries_enable;
-  spac << m_settings.float_exceptions;
-  spac << m_settings.divide_by_zero_exceptions;
-  spac << m_settings.fprf;
-  spac << m_settings.accurate_nans;
-  spac << m_settings.accurate_fmadds;  // v1.5.10: was never serialized (always false on clients)
-  spac << m_settings.disable_icache;
-  spac << m_settings.sync_on_skip_idle;
-  spac << m_settings.sync_gpu;
-  spac << m_settings.sync_gpu_max_distance;
-  spac << m_settings.sync_gpu_min_distance;
-  spac << m_settings.sync_gpu_overclock;
-  spac << m_settings.jit_follow_branch;
-  spac << m_settings.fast_disc_speed;
-  spac << m_settings.mmu;
-  spac << m_settings.fastmem;
-  spac << m_settings.skip_ipl;
-  spac << m_settings.load_ipl_dump;
-  spac << m_settings.vertex_rounding;
-  spac << m_settings.internal_resolution;
-  spac << m_settings.efb_scaled_copy;
-  spac << m_settings.fast_depth_calc;
-  spac << m_settings.enable_pixel_lighting;
-  spac << m_settings.widescreen_hack;
-  spac << m_settings.force_texture_filtering;
-  spac << m_settings.max_anisotropy;
-  spac << m_settings.force_true_color;
-  spac << m_settings.disable_copy_filter;
-  spac << m_settings.disable_fog;
-  spac << m_settings.arbitrary_mipmap_detection;
-  spac << m_settings.arbitrary_mipmap_detection_threshold;
-  spac << m_settings.enable_gpu_texture_decoding;
-  spac << m_settings.defer_efb_copies;
-  spac << m_settings.efb_access_tile_size;
-  spac << m_settings.efb_access_defer_invalidation;
-  spac << m_settings.savedata_load;
-  spac << m_settings.savedata_write;
-  spac << m_settings.savedata_sync_all_wii;
-  spac << m_settings.strict_settings_sync;
-  spac << initial_rtc;
-  spac << region;
-  spac << m_settings.sync_codes;
-
-  spac << m_settings.golf_mode;
-  spac << m_settings.use_fma;
-  spac << m_settings.hide_remote_gbas;
-
-  for (size_t i = 0; i < sizeof(m_settings.sram); ++i)
-    spac << m_settings.sram[i];
-
-  // OrreLink v1.5.11 -- keep these LAST; NetPlayClient::OnStartGame reads them in this order.
-  spac << m_settings.xd_deterministic_clock;
-  spac << m_settings.xd_clock_salt;
-  spac << m_settings.xd_rng_seed;
-  // XD multi battles: after xd_rng_seed, LAST of all.
-  spac << m_settings.xd_multi_p1;
-  spac << m_settings.xd_boot_copies;
+  WriteStartGame(spac, StartGameInfo{m_current_game, initial_rtc}, m_settings);
 
   SendAsyncToClients(std::move(spac));
 
@@ -3236,9 +3199,63 @@ bool NetPlayServer::SyncCodes()
   return true;
 }
 
+// called from ---GUI--- thread. OnFrame patches write game memory every frame and come from each
+// machine's own INIs, so every joiner reports what it would run before the game starts.
+void NetPlayServer::StartPatchCheck()
+{
+  m_patch_fingerprint = PatchEngine::FingerprintGamePatches(m_selected_game_identifier.game_id,
+                                                            m_selected_game_identifier.revision);
+  const u32 token = ++m_patch_check_token;
+  sf::Packet spac;
+  spac << MessageID::PatchCheck;
+  spac << token;
+  SendAsyncToClients(std::move(spac));
+}
+
+// called from ---NETPLAY--- thread
+void NetPlayServer::OnPatchCheckReply(const Client& player, sf::Packet& packet)
+{
+  u32 token = 0;
+  u32 crc32 = 0;
+  u32 patches = 0;
+  packet >> token >> crc32 >> patches;
+  // The host's own reply, or one for a start that was called off.
+  if (player.IsHost() || !m_start_pending || m_patches_checked || token != m_patch_check_token)
+    return;
+  if (m_patch_replies_token != token)
+  {
+    m_patch_replies_token = token;
+    m_patch_replies.clear();
+  }
+  if (!m_patch_replies.insert(player.pid).second)
+    return;
+
+  if (crc32 != m_patch_fingerprint.crc32 || patches != m_patch_fingerprint.patches)
+  {
+    // A watcher's difference can only spoil their own view.
+    const bool plays = PlayerHasControllerMapped(player.pid);
+    SendChatMessage(fmt::format(
+        "{}{}'s game patches differ from the host's ({} on, host has {}). Set the same ones under "
+        "the game's Properties, Patches.{}",
+        plays ? "Can't start: " : "", player.name, patches, m_patch_fingerprint.patches,
+        plays ? "" : " Their view may go out of sync."));
+    if (plays)
+    {
+      AbortGameStart();
+      return;
+    }
+  }
+
+  if (m_patch_replies.size() >= m_players.size() - 1)
+  {
+    m_patches_checked = true;
+    CheckSyncAndStartGame();
+  }
+}
+
 void NetPlayServer::CheckSyncAndStartGame()
 {
-  if (m_saves_synced && m_codes_synced)
+  if (m_saves_synced && m_codes_synced && m_patches_checked)
   {
     INFO_LOG_FMT(NETPLAY, "Synchronized, starting game.");
     // A leave after m_start_pending rose was already aborted in OnDisconnect.

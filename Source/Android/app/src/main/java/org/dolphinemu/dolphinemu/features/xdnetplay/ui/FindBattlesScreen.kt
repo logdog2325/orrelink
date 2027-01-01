@@ -260,7 +260,7 @@ fun FindBattlesScreen(
 
             if (state.buildVersion.isNotEmpty()) {
                 Text(
-                    text = "Only battles hosted on build ${state.buildVersion} are shown.",
+                    text = "OrreLink ${state.buildVersion}. Only compatible rooms are shown.",
                     color = XDColors.TextDim,
                     fontSize = 10.sp
                 )

@@ -28,6 +28,7 @@ import org.dolphinemu.dolphinemu.features.settings.model.StringSetting
 import org.dolphinemu.dolphinemu.features.xdnetplay.LobbySession
 import org.dolphinemu.dolphinemu.features.xdnetplay.NetPlayIndexBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.FormatBridge
+import org.dolphinemu.dolphinemu.features.xdnetplay.UpdateCheckBridge
 import org.dolphinemu.dolphinemu.features.xdnetplay.XdMatchmaker
 import org.dolphinemu.dolphinemu.services.GameFileCacheManager
 import org.dolphinemu.dolphinemu.ui.main.ThemeProvider
@@ -229,7 +230,7 @@ class FindBattlesActivity : AppCompatActivity(), ThemeProvider {
                 NativeConfig.LAYER_ACTIVE, FILE, SECTION, KEY_INDEX_PASSWORD, ""
             ),
             regions = NetPlayIndexBridge.regions(),
-            buildVersion = NetPlayIndexBridge.localVersion
+            buildVersion = UpdateCheckBridge.localVersion
         )
     }
 

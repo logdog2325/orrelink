@@ -12,9 +12,9 @@
 
 #include "Common/Common.h"
 #include "Common/HttpRequest.h"
-#include "Common/Version.h"
 
 #include "Core/Config/NetplaySettings.h"
+#include "Core/NetPlayProto.h"
 
 NetPlayIndex::NetPlayIndex() = default;
 
@@ -169,7 +169,7 @@ bool NetPlayIndex::Add(const NetPlaySession& session)
           "&password=" + std::to_string(session.has_password) + "&method=" + session.method +
           "&server_id=" + session.server_id + "&in_game=" + std::to_string(session.in_game) +
           "&port=" + std::to_string(session.port) + "&player_count=" +
-          std::to_string(session.player_count) + "&version=" + Common::GetScmDescStr(),
+          std::to_string(session.player_count) + "&version=" + NetPlay::COMPAT_ID,
       {{"X-Is-Dolphin", "1"}}, Common::HttpRequest::AllowedReturnCodes::All);
 
   if (!response.has_value())

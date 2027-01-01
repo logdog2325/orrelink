@@ -8,6 +8,7 @@
 #ifdef HAS_LIBMGBA
 
 #include <array>
+#include <ctime>
 #include <memory>
 #include <span>
 #include <string>
@@ -50,6 +51,21 @@ struct AVStream : mAVStream
   Core* core;
   Mixer* mixer;
 };
+
+// The real-time clock of a netplay GBA. Every machine starts it from the host's start time and
+// advances it with the GBA's own frames, so all of them read the same date and time. mGBA's default
+// is the machine's wall clock, in its own time zone.
+struct NetPlayRTC : mRTCSource
+{
+  mCore* core;
+  u64 start;  // NetPlayRTCStart
+};
+// `host_time`: seconds since 1970 of the host's local time (StartGameInfo::initial_rtc). The GBA
+// clock starts at noon of that date: mGBA turns a time_t into a date with localtime(), and an hour
+// that a time zone skips at a daylight saving change, always at night, has no time_t there.
+u64 NetPlayRTCStart(u64 host_time);
+// The time_t that localtime() shows as this date and time on this machine, whatever its time zone.
+time_t LocalTimeShowing(u64 civil_seconds);
 
 struct CoreInfo
 {
@@ -152,6 +168,7 @@ private:
   void SetAudioBufferSize();
   void AddCallbacks();
   void SetAVStream();
+  void SetNetPlayRTC();
   void SetupEvent();
 
   const int m_device_number;
@@ -168,6 +185,7 @@ private:
   bool m_waiting_for_event = false;
   SIODriver m_sio_driver{};
   AVStream m_stream{};
+  NetPlayRTC m_netplay_rtc{};
   std::vector<u32> m_video_buffer;
 
   u64 m_last_gc_ticks = 0;
