@@ -16,6 +16,9 @@ target_compile_definitions(PracticeSinglesTest PRIVATE
   XDNETPLAY_SYS_DIR="${CMAKE_SOURCE_DIR}/Data/Sys/XDNetplay/")
 
 add_dolphin_test(XDBattleRecorderTest XDBattleRecorderTest.cpp)
+add_dolphin_test(NetPlayCompatTest NetPlayCompatTest.cpp)
+target_compile_definitions(NetPlayCompatTest PRIVATE
+  NETPLAY_COMPAT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/NetPlayCompat")
 
 add_dolphin_test(DSPAcceleratorTest DSP/DSPAcceleratorTest.cpp)
 add_dolphin_test(DSPAssemblyTest
@@ -37,6 +40,7 @@ if(_M_X86_64)
     PowerPC/DivUtilsTest.cpp
     PowerPC/PageTableHostMappingTest.cpp
     PowerPC/Jit64Common/ConvertDoubleToSingle.cpp
+    PowerPC/Jit64Common/FmaddReference.cpp
     PowerPC/Jit64Common/Fres.cpp
     PowerPC/Jit64Common/Frsqrte.cpp
   )

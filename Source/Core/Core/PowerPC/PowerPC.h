@@ -38,6 +38,9 @@ enum class CPUCore
   JIT64 = 1,
   JITARM64 = 4,
   CachedInterpreter = 5,
+  // Reserved for the PowerPC recompiler of the Wii U port, so that a room can name it. No build of
+  // this tree contains it: it is not in AvailableCPUCores() and InitJitCore refuses it.
+  JITPPC = 6,
 };
 
 enum class CoreMode

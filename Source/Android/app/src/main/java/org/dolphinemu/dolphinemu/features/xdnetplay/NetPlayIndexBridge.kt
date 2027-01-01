@@ -8,8 +8,8 @@ package org.dolphinemu.dolphinemu.features.xdnetplay
  *
  * All list calls are blocking HTTP; call them from Dispatchers.IO only.
  *
- * Only sessions whose published version equals this build's version string
- * (Common::GetScmDescStr) are ever returned — anything else is unjoinable anyway.
+ * Only sessions whose published version equals this build's compatibility id
+ * (NetPlay::COMPAT_ID) are ever returned — anything else is unjoinable anyway.
  */
 object NetPlayIndexBridge {
 
@@ -35,7 +35,7 @@ object NetPlayIndexBridge {
     val lastError: String
         get() = nativeGetLastError()
 
-    /** This build's version string as the index stores it (Common::GetScmDescStr). */
+    /** This build's compatibility id, the index's version field (NetPlay::COMPAT_ID). Not for display. */
     val localVersion: String
         get() = nativeGetScmVersion()
 

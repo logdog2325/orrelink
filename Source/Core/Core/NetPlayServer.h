@@ -25,6 +25,7 @@
 #include "Common/Timer.h"
 #include "Common/TraversalClient.h"
 #include "Core/NetPlayProto.h"
+#include "Core/PatchEngine.h"
 #include "Core/SyncIdentifier.h"
 #include "UICommon/NetPlayIndex.h"
 
@@ -109,7 +110,7 @@ public:
   void SendChatMessage(const std::string& msg);
 
   bool DoAllPlayersHaveIPLDump() const;
-  bool DoAllPlayersHaveHardwareFMA() const;
+  bool ChooseFMA(std::string* slow_players);
   // OrreLink cross-architecture policy (see SetupNetSettings). Non-const: they
   // take m_crit.players, which the const helper above does not.
   bool RoomMixesCpuArchitectures();
@@ -293,6 +294,8 @@ private:
   std::optional<SaveSyncInfo> CollectSaveSyncInfo();
   bool SyncSaveData(const SaveSyncInfo& sync_info);
   bool SyncCodes();
+  void StartPatchCheck();
+  void OnPatchCheckReply(const Client& player, sf::Packet& packet);
   void CheckSyncAndStartGame();
 
   u64 GetInitialNetPlayRTC() const;
@@ -388,6 +391,13 @@ private:
   unsigned int m_codes_synced_players = 0;
   bool m_saves_synced = true;
   bool m_codes_synced = true;
+  // The OnFrame patch comparison of the current start (StartPatchCheck).
+  std::atomic<bool> m_patches_checked{true};
+  std::atomic<u32> m_patch_check_token{0};
+  PatchEngine::PatchFingerprint m_patch_fingerprint;
+  // ---NETPLAY--- thread only.
+  u32 m_patch_replies_token = 0;
+  std::set<PlayerId> m_patch_replies;
   std::atomic<bool> m_start_pending{false};
   bool m_host_input_authority = false;
   PlayerId m_current_golfer = 1;
@@ -464,6 +474,9 @@ private:
   // host's own data is there, and that player's name for the "cleared" line.
   std::atomic<u32> m_xd_slot_owner{0};
   std::string m_xd_slot_owner_name;
+  // Whether a team of that player was accepted into the slot. The owner is recorded for a refused
+  // one as well.
+  std::atomic<bool> m_xd_slot_team_in{false};
   // An m_xd_slot_owner that matches no connection: the slot holds a team nobody may play (the host
   // switched between playing and watching), so it reads stale and is reset before its next use.
   static constexpr u32 XD_SLOT_OWNER_ORPHANED = 0xFFFFFFFF;

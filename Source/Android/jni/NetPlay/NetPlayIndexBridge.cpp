@@ -28,12 +28,11 @@
 //   [4] game  [5] version  [6] player_count  [7] port
 //   [8] has_password ("1"/"0")  [9] in_game ("1"/"0")
 //
-// Version semantics: NetPlayIndex::Add() publishes version=Common::GetScmDescStr()
-// (the scmdesc/"git describe" string of the build), and the desktop browser both
-// sends it as the server-side "version" filter and greys out rows whose version
-// differs from the local GetScmDescStr(). We do the same: the filter is always
-// sent, and any stragglers the server returns anyway are dropped client-side, so
-// only sessions hosted by the exact same fork build are ever surfaced.
+// Version semantics: NetPlayIndex::Add() publishes version=NetPlay::COMPAT_ID, and
+// the desktop browser both sends it as the server-side "version" filter and greys
+// out rows with any other version. We do the same: the filter is always sent, and
+// any stragglers the server returns anyway are dropped client-side, so only rooms
+// this build can join are ever surfaced.
 
 #include <jni.h>
 
@@ -55,6 +54,7 @@
 #include "Core/HW/GBADetectLog.h"
 #endif
 #include "Core/HW/SI/SI_Device.h"
+#include "Core/NetPlayProto.h"
 #include "Core/System.h"
 #include "UICommon/NetPlayIndex.h"
 #include "UICommon/XDNetplay/BattleCustomizer.h"
@@ -226,9 +226,9 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeListS
   if (!game_id.empty())
     filters["game"] = game_id;
 
-  // Only sessions from the same build are joinable; mirror the desktop browser's
+  // Only sessions with the same compatibility id are joinable; mirror the desktop browser's
   // "Hide Incompatible Sessions" behaviour, permanently enabled.
-  filters["version"] = Common::GetScmDescStr();
+  filters["version"] = NetPlay::COMPAT_ID;
 
   NetPlayIndex client;
   auto sessions = client.List(filters);
@@ -243,7 +243,7 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeListS
   compatible.reserve(sessions->size());
   for (auto& session : *sessions)
   {
-    if (session.version == Common::GetScmDescStr())
+    if (session.version == NetPlay::COMPAT_ID)
       compatible.push_back(std::move(session));
   }
 
@@ -292,12 +292,12 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeGetLa
   return ToJString(env, GetLastError());
 }
 
-// The version string the index stores for this build (Common::GetScmDescStr()).
+// The version string the index stores for this build (NetPlay::COMPAT_ID).
 JNIEXPORT jstring JNICALL
 Java_org_dolphinemu_dolphinemu_features_xdnetplay_NetPlayIndexBridge_nativeGetScmVersion(
     JNIEnv* env, jobject)
 {
-  return ToJString(env, Common::GetScmDescStr());
+  return ToJString(env, NetPlay::COMPAT_ID);
 }
 
 // A lobby "password" does not gate the netplay server itself; it merely XOR-encrypts

@@ -509,6 +509,8 @@ add_library(core
   NetPlayClient.h
   NetPlayCommon.cpp
   NetPlayCommon.h
+  NetPlayPackets.cpp
+  NetPlayPackets.h
   NetPlayServer.cpp
   NetPlayServer.h
   NetworkCaptureLogger.cpp

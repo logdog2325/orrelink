@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Common/CommonTypes.h"
@@ -56,6 +57,20 @@ void LoadPatchSection(const std::string& section, std::vector<Patch>* patches,
                       const Common::IniFile& globalIni, const Common::IniFile& localIni);
 void SavePatchSection(Common::IniFile* local_ini, std::span<const Patch> patches);
 void LoadPatches();
+
+// What the enabled OnFrame patches write, names left out: equal on two machines exactly when they
+// patch the same memory the same way.
+struct PatchFingerprint
+{
+  u32 crc32 = 0;
+  u32 patches = 0;
+  u32 lines = 0;
+  bool operator==(const PatchFingerprint&) const = default;
+};
+PatchFingerprint FingerprintPatches(std::span<const Patch> patches);
+// The same, for the patches this machine would run in a game that is not booted yet. Reads the
+// game's INIs; any thread.
+PatchFingerprint FingerprintGamePatches(std::string_view game_id, u16 revision);
 
 void AddMemoryPatch(std::size_t index);
 void RemoveMemoryPatch(std::size_t index);

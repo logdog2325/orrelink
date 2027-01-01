@@ -18,7 +18,7 @@ void WakeupThread(ENetHost* host)
     address.port = host->address.port;
   else
     enet_socket_get_address(host->socket, &address);
-  address.host = 0x0100007f;  // localhost
+  address.host = ENET_HOST_TO_NET_32(0x7f000001);  // localhost, in network byte order
   u8 byte = 0;
   ENetBuffer buf;
   buf.data = &byte;

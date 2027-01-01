@@ -179,6 +179,34 @@ void SavePatchSection(Common::IniFile* local_ini, std::span<const Patch> patches
   local_ini->SetLines("OnFrame", lines);
 }
 
+PatchFingerprint FingerprintPatches(std::span<const Patch> patches)
+{
+  PatchFingerprint out;
+  std::string blob;
+  for (const Patch& patch : patches)
+  {
+    if (!patch.enabled)
+      continue;
+    ++out.patches;
+    for (const PatchEntry& entry : patch.entries)
+    {
+      blob += fmt::format("{} {:08X} {:08X} {:08X} {}\n", static_cast<int>(entry.type),
+                          entry.address, entry.value, entry.comparand, entry.conditional ? 1 : 0);
+      ++out.lines;
+    }
+  }
+  out.crc32 = Common::ComputeCRC32(blob);
+  return out;
+}
+
+PatchFingerprint FingerprintGamePatches(std::string_view game_id, u16 revision)
+{
+  std::vector<Patch> patches;
+  LoadPatchSection("OnFrame", &patches, SConfig::LoadDefaultGameIni(game_id, revision),
+                   SConfig::LoadLocalGameIni(game_id, revision));
+  return FingerprintPatches(patches);
+}
+
 void LoadPatches()
 {
   const auto& sconfig = SConfig::GetInstance();
@@ -240,22 +268,7 @@ void LoadPatches()
     // OnFrame patches come from each machine's own INIs (a player can tick the shipped savestate
     // patch in Game Properties) and Gecko codes are synced but filtered locally. Log only; the two
     // players' crc32= values must match like the 'ar active' ones.
-    std::string frame_blob;
-    size_t frame_patches = 0;
-    size_t frame_lines = 0;
-    for (const Patch& patch : s_on_frame)
-    {
-      if (!patch.enabled)
-        continue;
-      ++frame_patches;
-      for (const PatchEntry& entry : patch.entries)
-      {
-        frame_blob += fmt::format("{} {:08X} {:08X} {:08X} {}\n", static_cast<int>(entry.type),
-                                  entry.address, entry.value, entry.comparand,
-                                  entry.conditional ? 1 : 0);
-        ++frame_lines;
-      }
-    }
+    const PatchFingerprint frame = FingerprintPatches(s_on_frame);
     size_t debugger_patches = 0;
     {
       std::lock_guard lock(s_on_frame_memory_mutex);
@@ -263,8 +276,8 @@ void LoadPatches()
     }
     // debugger= counts memory patches applied from the debugger each frame: they should be 0.
     GBADetectLog::NoteBoot(
-        fmt::format("onframe active patches={} lines={} debugger={} crc32={:08x}", frame_patches,
-                    frame_lines, debugger_patches, Common::ComputeCRC32(frame_blob)));
+        fmt::format("onframe active patches={} lines={} debugger={} crc32={:08x}", frame.patches,
+                    frame.lines, debugger_patches, frame.crc32));
 
     const std::vector<Gecko::GeckoCode> gecko = Gecko::GetActiveCodesSnapshot();
     std::string gecko_blob;

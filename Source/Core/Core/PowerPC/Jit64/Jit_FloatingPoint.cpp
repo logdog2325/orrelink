@@ -651,8 +651,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
 
   if (m_accurate_nans && result_xmm == XMM0)
   {
-    // HandleNaNs needs to clobber XMM0
-    result_xmm = error_free_transformation ? XMM1 : Rd;
+    // HandleNaNs needs to clobber XMM0. It also writes both lanes of the result, and the upper lane
+    // of Rd has to survive a double precision instruction.
+    result_xmm = error_free_transformation || !single ? XMM1 : Rd;
     MOVAPD(result_xmm, R(XMM0));
     DEBUG_ASSERT(!preserve_d);
   }
@@ -668,6 +669,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
   // Read the comment in the interpreter function NI_madd_msub to find out what's going on here.
   if (error_free_transformation)
   {
+    // When packed, this register is free from here on: it is either Rd, which then is not an input
+    // that is still needed, or a scratch register of its own.
+    const X64Reg packed_scratch_xmm = result_xmm;
     if (result_xmm != XMM1)
     {
       MOVAPD(XMM1, R(result_xmm));
@@ -684,8 +688,9 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
     else if (want_rc_duplicated)
     {
       Rc_rounded_duplicated = Rc_duplicated;
-      scratch_registers_to_save[want_rc_duplicated] = true;
     }
+    if (want_rc_duplicated)
+      scratch_registers_to_save[Rc_duplicated + 16] = true;
 
     // We've calculated s := a + b, with a = Ra * Rc_rounded_duplicated, b = subtract ? -Rb : Rb
 
@@ -713,17 +718,14 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
 
         ABI_CallFunction(static_cast<double (*)(double, double, double)>(&std::fma));
 
-        // We will read from the upper lane of Rc_rounded_duplicated later,
-        // so we need to make sure that that lane isn't overwritten.
-        if (Rc_rounded_duplicated == XMM3)
-          MOVSD(XMM3, R(XMM0));
-        else
-          MOVAPD(XMM3, R(XMM0));
-
+        // Every register that is free during the calls gets restored below, so the first result
+        // travels in a general purpose register.
+        MOVQ_xmm(R(RSCRATCH), XMM0);
         ABI_PopRegistersAndAdjustStack(registers_in_use_1, 0);
+        MOVQ_xmm(packed_scratch_xmm, R(RSCRATCH));
 
         scratch_registers_to_save[XMM0 + 16] = false;
-        scratch_registers_to_save[XMM3 + 16] = true;
+        scratch_registers_to_save[packed_scratch_xmm + 16] = true;
         const BitSet32 registers_in_use_2 = registers_to_save(scratch_registers_to_save);
         ABI_PushRegistersAndAdjustStack(registers_in_use_2, 0);
 
@@ -736,7 +738,8 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
 
         ABI_PopRegistersAndAdjustStack(registers_in_use_2, 0);
 
-        UNPCKLPD(XMM0, R(XMM3));
+        MOVLHPS(packed_scratch_xmm, XMM0);
+        MOVAPD(XMM0, R(packed_scratch_xmm));
       }
       else if (use_fma)
       {

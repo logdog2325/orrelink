@@ -47,7 +47,6 @@
 #include "Common/IniFile.h"
 #include "Common/IOFile.h"
 #include "Common/StringUtil.h"
-#include "Common/Version.h"
 
 #include "Core/Config/MainSettings.h"
 #ifdef HAS_LIBMGBA
@@ -60,6 +59,7 @@
 
 #include "Core/HW/GBAPad.h"
 #include "Core/HW/SI/SI_Device.h"
+#include "Core/NetPlayProto.h"
 #include "DolphinQt/Config/Mapping/MappingWindow.h"
 #include "DolphinQt/QtUtils/ModalMessageBox.h"
 #include "DolphinQt/QtUtils/NonDefaultQPushButton.h"
@@ -364,9 +364,8 @@ void PreparePublishConfig(bool open_challenge)
 //
 // The rules are deliberately dumb so that both platforms reach the same answer
 // and a failed match is explainable:
-//   * same build -- netplay only connects between identical git hashes
-//     (GetScmRevGitStr), and the index keys on GetScmDescStr, so a foreign
-//     build's room is unjoinable by construction. The server-side filter
+//   * same NetPlay::COMPAT_ID -- the handshake refuses any other, and the
+//     index stores it as the room's version. The server-side filter
 //     already asks for this; re-checking costs nothing and the index is a
 //     third-party service we do not control.
 //   * looks like Pokemon XD (see XDNetplay::LooksLikeXdSession -- the index's
@@ -382,7 +381,7 @@ std::optional<NetPlaySession> PickMatch(const std::vector<NetPlaySession>& sessi
 {
   for (const NetPlaySession& session : sessions)
   {
-    if (session.version != Common::GetScmDescStr())
+    if (session.version != NetPlay::COMPAT_ID)
       continue;
     if (!XDNetplay::LooksLikeXdSession(session.game_id))
       continue;
@@ -2141,7 +2140,7 @@ void XDLauncherDialog::OnSearchForMatch()
     // XDNetplay::LooksLikeXdSession), so a server-side game filter would drop
     // valid rooms. No region filter either -- we want any opponent, anywhere.
     std::map<std::string, std::string> filters;
-    filters["version"] = Common::GetScmDescStr();
+    filters["version"] = NetPlay::COMPAT_ID;
     filters["in_game"] = "0";
     filters["password"] = "0";
 

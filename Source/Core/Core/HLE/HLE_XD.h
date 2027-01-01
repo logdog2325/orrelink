@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "Common/CommonTypes.h"
 
 namespace Core
@@ -77,6 +79,8 @@ struct XdDigest
   u32 crc_c = 0;  // GBA driver state, link state, battle mode, format ruleset entry
 };
 XdDigest ComputeXdDigest(const Memory::MemoryManager& memory);
+// The same over a MEM1 image, which starts at 0x80000000.
+XdDigest ComputeXdDigest(std::span<const u8> mem1);
 // One word over every XdDigest field, for the netplay state check.
 u32 XdDigestHash(const XdDigest& digest);
 }  // namespace HLE_XD

@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <optional>
+#include <span>
 
 #include "Common/CommonTypes.h"
 #include "Common/Config/Config.h"
@@ -492,10 +494,17 @@ std::optional<u32> ContextBaseFromCell(u32 cell)
   return std::nullopt;
 }
 
-size_t AppendEmu(const Memory::MemoryManager& memory, u8* dst, size_t at, u32 addr, u32 len)
+size_t AppendEmu(std::span<const u8> mem1, u8* dst, size_t at, u32 addr, u32 len)
 {
-  memory.CopyFromEmu(dst + at, addr, len);
+  std::memcpy(dst + at, mem1.data() + (addr & 0x3FFFFFFF), len);
   return at + len;
+}
+
+// Emulated RAM holds the GameCube's own big-endian bytes on every host.
+u32 ReadEmu32(std::span<const u8> mem1, u32 addr)
+{
+  const u8* p = mem1.data() + (addr & 0x3FFFFFFF);
+  return (u32{p[0]} << 24) | (u32{p[1]} << 16) | (u32{p[2]} << 8) | u32{p[3]};
 }
 
 // FNV-1a over a u32, byte by byte in a fixed order (no type punning).
@@ -512,20 +521,26 @@ u32 MixWord(u32 h, u32 v)
 
 XdDigest ComputeXdDigest(const Memory::MemoryManager& memory)
 {
+  return ComputeXdDigest(memory.GetSpanForAddress(0x80000000));
+}
+
+XdDigest ComputeXdDigest(std::span<const u8> mem1)
+{
   XdDigest d;
-  if (memory.Read_U32(0x80000000) != XD_DISC_ID_GXXE)
+  // Every range below lies inside a retail console's 24 MB.
+  if (mem1.size() < Memory::MEM1_SIZE_RETAIL || ReadEmu32(mem1, 0x80000000) != XD_DISC_ID_GXXE)
     return d;
   d.is_xd = true;
-  d.seed = memory.Read_U32(XD_RNG_SEED);
-  d.jb = memory.Read_U32(XD_JOYBOOT_LCG);
-  d.flags = memory.Read_U32(XD_BATTLE_FLAGS);
-  d.ctx = memory.Read_U32(XD_CTX_PTR);
+  d.seed = ReadEmu32(mem1, XD_RNG_SEED);
+  d.jb = ReadEmu32(mem1, XD_JOYBOOT_LCG);
+  d.flags = ReadEmu32(mem1, XD_BATTLE_FLAGS);
+  d.ctx = ReadEmu32(mem1, XD_CTX_PTR);
 
   // 2 x (6 x 0x50 + 2 x 0x40) = 1216 bytes is the largest range set.
   std::array<u8, 2048> buf{};
   size_t n = 0;
   for (const XdRange& r : XD_CRC_A)
-    n = AppendEmu(memory, buf.data(), n, r.addr, r.len);
+    n = AppendEmu(mem1, buf.data(), n, r.addr, r.len);
   d.crc_a = Common::ComputeCRC32(buf.data(), n);
 
   if (const std::optional<u32> base = ContextBaseFromCell(d.ctx))
@@ -537,18 +552,18 @@ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory)
       for (u32 i = 0; i < 6; i++)
       {
         const u32 record = trainer + XD_PARTY_OFF + i * XD_PARTY_STRIDE + 4;
-        n = AppendEmu(memory, buf.data(), n, record, 0x30);
-        n = AppendEmu(memory, buf.data(), n, record + 0x80, 0x20);
+        n = AppendEmu(mem1, buf.data(), n, record, 0x30);
+        n = AppendEmu(mem1, buf.data(), n, record + 0x80, 0x20);
       }
       for (u32 sl = 0; sl < 2; sl++)
-        n = AppendEmu(memory, buf.data(), n, trainer + XD_SLOT_OFF + sl * XD_SLOT_STRIDE, 0x40);
+        n = AppendEmu(mem1, buf.data(), n, trainer + XD_SLOT_OFF + sl * XD_SLOT_STRIDE, 0x40);
     }
     d.crc_b = Common::ComputeCRC32(buf.data(), n);
   }
 
   n = 0;
   for (const XdRange& r : XD_CRC_C)
-    n = AppendEmu(memory, buf.data(), n, r.addr, r.len);
+    n = AppendEmu(mem1, buf.data(), n, r.addr, r.len);
   d.crc_c = Common::ComputeCRC32(buf.data(), n);
   return d;
 }

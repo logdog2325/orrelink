@@ -33,6 +33,29 @@ struct XdDigest;
 
 namespace NetPlay
 {
+// OrreLink's netplay compatibility id. Two builds can share a room, and see each other's rooms in
+// the room list, exactly when this string is equal. It is the FIRST field of the connect message.
+// Releases up to 1.8.4 put their git hash there and compare it with their own, so they refuse
+// newer builds and newer builds refuse them, both as VersionMismatch.
+//
+// Raise the number (orrelink-compat-2, ...) in the same commit as ANY change to:
+//   * a netplay message: ids, fields, order, types or meaning (this file, NetPlayPackets.cpp,
+//     NetPlayClient.cpp, NetPlayServer.cpp), or what NetPlayConfigLoader does with NetSettings
+//   * emulated timing or arithmetic: CoreTiming, CPU cores, VI, SI, EXI, DSP HLE, the FIFO and
+//     pixel engine, EFB/XFB copies that reach RAM
+//   * HLE_XD.cpp: hooks, clock model, seeds, or what ComputeXdDigest / XdDigestHash cover
+//   * the GBAs: the mGBA version, GBACore.cpp, SI_DeviceGBAEmu.cpp, SI_DeviceXDMultiPort.cpp,
+//     the GBA clock
+//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES
+//   * the team payload or party bundle formats, or the Battle Style / format codes XD runs
+//   * the OnFrame patches in Data/Sys/GameSettings/GXXE01.ini
+//   * the upstream Dolphin base
+// Leave it alone for UI, logs, battle records, video backends and performance work that changes
+// none of the above. When unsure, raise it: a refused join is clear, a desync is not.
+// Source/UnitTests/Core/NetPlayCompatTest.cpp pins the bytes; if one of its reference values has to
+// change, this number has to be raised.
+constexpr char COMPAT_ID[] = "orrelink-compat-1";
+
 struct GBAConfig
 {
   bool enabled = false;
@@ -73,6 +96,8 @@ constexpr const char* LocalCpuArch()
   return "x86_64";
 #elif defined(_M_ARM_64)
   return "arm64";
+#elif defined(__PPC__) || defined(__powerpc__)
+  return "ppc";
 #else
   return "other";
 #endif
@@ -210,8 +235,7 @@ enum class MessageID : u8
 
   ChatMessage = 0x30,
   // XD Netplay: a joiner submits their own Showdown team, which the host
-  // writes into the GBA save it will sync at start. Safe to add without a
-  // protocol version bump: netplay already refuses to connect across builds.
+  // writes into the GBA save it will sync at start.
   TeamData = 0x31,
 
   ChunkedDataStart = 0x40,
@@ -249,9 +273,9 @@ enum class MessageID : u8
   // XD Netplay: server -> clients. Display only: u8 mode (0 1v1, 1 Multi), PlayerId seat[3] (the
   // holders of SI ports 2, 3, 4; 0 = open; a 1v1 room uses only seat[1], port 3), u8 team_bits
   // (bit i: seat[i] has a team in; in 1v1 bit 1 means the slot holds the opponent's team), u8 n,
-  // n x PlayerId watchers. No version field: netplay refuses mismatched builds.
+  // n x PlayerId watchers. No version field: COMPAT_ID covers it.
   XdSeats = 0xAA,
-  XdFormat = 0xAB,   // XD Netplay: server -> clients. u8: the room's battle format (FormatRules id).
+  XdFormat = 0xAB,  // XD Netplay: server -> clients. u8: the room's battle format (FormatRules id).
   // XD Netplay room notice, both ways. Client -> server: u8 XdNoticeKind, u8 arg. Server ->
   // clients: u8 XdNoticeKind, PlayerId who, u8 arg. Each client writes the line itself, into the
   // room chat only, never on screen.
@@ -259,6 +283,10 @@ enum class MessageID : u8
   // XD Netplay: client -> server, no payload. A seated joiner is ready; the host's Start waits
   // for every one of them, and each Start clears it.
   XdReady = 0xAD,
+  // OrreLink: do all machines run the same OnFrame patches (PatchEngine)? They write game memory
+  // every frame and come from each machine's own INIs, so they are compared before each start.
+  // Server -> clients: u32 token. Client -> server: u32 token, u32 crc32, u32 patch count.
+  PatchCheck = 0xAE,
 
   TimeBase = 0xB0,
   DesyncDetected = 0xB1,
