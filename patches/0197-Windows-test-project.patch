@@ -1,23 +1,24 @@
-From 9a4f8d90c861547fb85e11f4d036b0874a979c9c Mon Sep 17 00:00:00 2001
+From be2559cdd4343e796ff2c8763572bb34dab9bf28 Mon Sep 17 00:00:00 2001
 From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
-Date: Fri, 1 Jan 2027 13:58:17 -0800
+Date: Fri, 1 Jan 2027 14:22:38 -0800
 Subject: [PATCH] Windows test project: headers for the room tests
 
 ---
- Source/UnitTests/UnitTests.vcxproj | 2 ++
- 1 file changed, 2 insertions(+)
+ Source/UnitTests/UnitTests.vcxproj | 3 +++
+ 1 file changed, 3 insertions(+)
 
 diff --git a/Source/UnitTests/UnitTests.vcxproj b/Source/UnitTests/UnitTests.vcxproj
-index b631abf616..b6ae86f33d 100644
+index b631abf616..6e137d3ccb 100644
 --- a/Source/UnitTests/UnitTests.vcxproj
 +++ b/Source/UnitTests/UnitTests.vcxproj
-@@ -113,10 +113,12 @@
+@@ -113,10 +113,13 @@
      </ProjectReference>
    </ItemGroup>
    <Import Project="$(ExternalsDir)Bochs_disasm\exports.props" />
 +  <Import Project="$(ExternalsDir)enet\exports.props" />
    <Import Project="$(ExternalsDir)fmt\exports.props" />
    <Import Project="$(ExternalsDir)glslang\exports.props" />
++  <Import Project="$(ExternalsDir)mGBA\exports.props" />
    <Import Project="$(ExternalsDir)picojson\exports.props" />
    <Import Project="$(ExternalsDir)rcheevos\exports.props" />
 +  <Import Project="$(ExternalsDir)SFML\exports.props" />
