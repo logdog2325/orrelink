@@ -5,6 +5,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 // "Watch a battle" of the launchers: XD offline with the practice bot on both GBAs. Each has a save
 // of its own in <User>/XDNetplay/Practice/, so none of the player's saves is used. The teams,
@@ -23,6 +24,9 @@ bool Prepare(std::string* error);
 
 // Whether a watched battle is running: only then is there an "End battle".
 bool IsRunning();
+// The names of the two teams, a random one's too, from Prepare() to the end of the battle; else
+// none. Host thread.
+std::vector<std::string> TeamNames();
 // "End battle": stops the game, and with that writes the log. Does nothing and returns false unless
 // IsRunning(). Host thread.
 bool End();

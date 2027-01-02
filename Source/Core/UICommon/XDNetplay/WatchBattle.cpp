@@ -28,6 +28,8 @@ namespace XDNetplay::WatchBattle
 #ifdef HAS_LIBMGBA
 namespace
 {
+std::vector<std::string> s_team_names;
+
 // What the bot across the field may know: the six of the team preview, or only their number where
 // nothing is shown.
 std::vector<int> ShownSpecies(const std::vector<Bot::TeamMon>& team, Bot::Format format)
@@ -100,6 +102,7 @@ bool Prepare(std::string* error)
       "watched battle team1=\"{}\" team2=\"{}\" model1={:#x} model2={:#x} music={} venue={}",
       players[0].team_name, players[1].team_name, look.host_model, look.guest_model_fallback,
       look.music, look.venue));
+  s_team_names = {players[0].team_name, players[1].team_name};
   XDPracticeMode::ArmWatched(std::move(players), format,
                              std::string(FormatRules::FormatDisplayName(format_id)));
   return true;
@@ -114,6 +117,15 @@ bool IsRunning()
 #else
   return false;
 #endif
+}
+
+std::vector<std::string> TeamNames()
+{
+#ifdef HAS_LIBMGBA
+  if (XDPracticeMode::IsWatched())
+    return s_team_names;
+#endif
+  return {};
 }
 
 bool End()

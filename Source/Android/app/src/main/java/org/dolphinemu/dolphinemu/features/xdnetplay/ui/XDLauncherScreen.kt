@@ -477,6 +477,7 @@ private fun WatchPage(
     onChanged: (WatchSetup) -> Unit,
     onWatch: () -> Unit
 ) {
+    WatchTeamsOnSecondScreen(setup, formatId)
     TwoColumns(
         left = {
             // The names shared core gives the two (WatchBattle::NAMES).

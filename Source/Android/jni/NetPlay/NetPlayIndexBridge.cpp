@@ -534,6 +534,13 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsWatc
   return static_cast<jboolean>(XDNetplay::WatchBattle::IsRunning());
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatchedTeams(JNIEnv* env,
+                                                                                       jobject)
+{
+  return SpanToJStringArray(env, XDNetplay::WatchBattle::TeamNames());
+}
+
 JNIEXPORT jboolean JNICALL
 Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsBotBattle(JNIEnv*,
                                                                                       jobject)

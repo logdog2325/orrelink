@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.Display
 import org.dolphinemu.dolphinemu.NativeLibrary
 import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
+import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
 
 class ExternalDisplayManager(private val context: Context) : DisplayManager.DisplayListener,
     GbaHostBridge.Listener {
@@ -94,6 +95,12 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
     }
 
     private fun resolveMode(): DualScreenPresentation.Mode {
+        // Both GBAs are the bots' there, and neither has a picture. The teams are known before the
+        // game's metadata is, and nothing refreshes this later on.
+        if (BattleStyleBridge.watchedTeams() != null) {
+            return DualScreenPresentation.Mode.WATCHED_TEAMS
+        }
+
         if (!NativeLibrary.IsGameMetadataValid()) {
             return DualScreenPresentation.Mode.EMPTY
         }
@@ -121,11 +128,12 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
     }
 
     companion object {
-        fun hasPresentationDisplay(context: Context): Boolean {
-            val displayManager =
+        fun hasPresentationDisplay(context: Context): Boolean = presentationDisplay(context) != null
+
+        fun presentationDisplay(context: Context): Display? =
+            findPresentationDisplay(
                 context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            return findPresentationDisplay(displayManager) != null
-        }
+            )
 
         private fun findPresentationDisplay(displayManager: DisplayManager): Display? {
             val defaultName = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.name

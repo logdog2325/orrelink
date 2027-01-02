@@ -10,17 +10,20 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
 import androidx.core.view.isNotEmpty
 import org.dolphinemu.dolphinemu.features.input.model.ControllerInterface
+import org.dolphinemu.dolphinemu.features.xdnetplay.ui.watchedTeamsView
 
 class DualScreenPresentation(
-    outerContext: Context,
+    private val outerContext: Context,
     display: Display
 ) : Presentation(outerContext, display) {
     enum class Mode {
         EMPTY,
         WII_POINTER,
-        GBA_SCREEN
+        GBA_SCREEN,
+        WATCHED_TEAMS
     }
 
     private lateinit var container: FrameLayout
@@ -79,6 +82,14 @@ class DualScreenPresentation(
                 gbaView = GbaScreenView(context)
                 pointerView = null
                 container.addView(gbaView, fullSizeLayoutParams())
+            }
+
+            Mode.WATCHED_TEAMS -> {
+                pointerView = null
+                gbaView = null
+                (outerContext as? ComponentActivity)?.let { watchedTeamsView(it) }?.let {
+                    container.addView(it, fullSizeLayoutParams())
+                }
             }
 
             Mode.EMPTY -> {

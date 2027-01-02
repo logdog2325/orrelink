@@ -111,6 +111,12 @@ object BattleStyleBridge {
 
     private external fun nativeIsWatching(): Boolean
 
+    /** The names of the two teams of a watched battle, from its boot to its end; else null. */
+    fun watchedTeams(): Pair<String, String>? =
+        nativeWatchedTeams().takeIf { it.size == 2 }?.let { it[0] to it[1] }
+
+    private external fun nativeWatchedTeams(): Array<String>
+
     /** Whether the bot plays in this process: a practice or watched battle. */
     fun isBotBattle(): Boolean = nativeIsBotBattle()
 
