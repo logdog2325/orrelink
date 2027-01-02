@@ -437,17 +437,18 @@ private fun TwoColumns(
 private fun BotTeamDropdown(
     team: String,
     formatId: Int,
+    modifier: Modifier = Modifier,
     description: String? = null,
+    saved: List<String> = remember { SaveImportBridge.listSavedTeams() },
     onSelected: (String) -> Unit
 ) {
     // "" is the random pick. A saved team named like a listed sample team is left out: shared
     // core would use the sample. Only the sample teams of the current format are listed; a team from
     // another format's list shows as random and stays stored until the player picks here.
-    val teams = remember(formatId) {
+    val teams = remember(formatId, saved) {
         val samples = TeamsBridge.sampleTeams(formatId).map { it.name }
         listOf("") +
-            SaveImportBridge.listSavedTeams()
-                .filter { it !in samples } +
+            saved.filter { it !in samples } +
             samples
     }
     // The format picker is a plain list of numbered names; here the number is the place in the
@@ -460,7 +461,7 @@ private fun BotTeamDropdown(
         selectedId = teams.indexOf(team).coerceAtLeast(0),
         fallbackId = 0,
         onSelected = { onSelected(teams[it]) },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         description = description
     )
 }
@@ -478,21 +479,37 @@ private fun WatchPage(
     onWatch: () -> Unit
 ) {
     WatchTeamsOnSecondScreen(setup, formatId)
+    var saved by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
+    // The side a team is being submitted for, 0 for none.
+    var submitFor by rememberSaveable { mutableStateOf(0) }
+    if (submitFor != 0) {
+        SubmitTeamDialog(
+            formatId = formatId,
+            onDismiss = { submitFor = 0 },
+            onSubmitted = { name ->
+                saved = SaveImportBridge.listSavedTeams()
+                onChanged(if (submitFor == 1) setup.copy(team1 = name) else setup.copy(team2 = name))
+                submitFor = 0
+            }
+        )
+    }
     TwoColumns(
         left = {
             // The names shared core gives the two (WatchBattle::NAMES).
             SeaPanel("CHOBOT") {
                 WatchedPlayer(
-                    "CHOBOT", setup.model1, setup.team1, formatId, modelOptions,
+                    "CHOBOT", setup.model1, setup.team1, formatId, saved, modelOptions,
                     onModel = { onChanged(setup.copy(model1 = it)) },
-                    onTeam = { onChanged(setup.copy(team1 = it)) }
+                    onTeam = { onChanged(setup.copy(team1 = it)) },
+                    onSubmit = { submitFor = 1 }
                 )
             }
             SeaPanel("CHOBOT2") {
                 WatchedPlayer(
-                    "CHOBOT2", setup.model2, setup.team2, formatId, modelOptions,
+                    "CHOBOT2", setup.model2, setup.team2, formatId, saved, modelOptions,
                     onModel = { onChanged(setup.copy(model2 = it)) },
-                    onTeam = { onChanged(setup.copy(team2 = it)) }
+                    onTeam = { onChanged(setup.copy(team2 = it)) },
+                    onSubmit = { submitFor = 2 }
                 )
             }
         },
@@ -540,9 +557,11 @@ private fun WatchedPlayer(
     modelId: Int,
     team: String,
     formatId: Int,
+    saved: List<String>,
     modelOptions: List<BattleStyleBridge.StyleOption>,
     onModel: (Int) -> Unit,
-    onTeam: (String) -> Unit
+    onTeam: (String) -> Unit,
+    onSubmit: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         BattleStyleDropdown(
@@ -554,7 +573,13 @@ private fun WatchedPlayer(
             modifier = Modifier.fillMaxWidth(),
             description = "Trainer of $name"
         )
-        BotTeamDropdown(team, formatId, "Team of $name", onTeam)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BotTeamDropdown(
+                team, formatId, Modifier.weight(1f), "Team of $name", saved, onTeam
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onSubmit) { Text("Submit team") }
+        }
     }
 }
 

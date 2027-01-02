@@ -318,23 +318,50 @@ private fun TeamPanel(
     }
 }
 
+/**
+ * Takes a team's Showdown text for a bot and saves it under a name of its own, which goes to
+ * [onSubmitted].
+ */
+@Composable
+fun SubmitTeamDialog(formatId: Int, onDismiss: () -> Unit, onSubmitted: (String) -> Unit) {
+    // A sample team of the same name would be played instead.
+    val taken = remember(formatId) {
+        SaveImportBridge.listSavedTeams() + TeamsBridge.sampleTeams(formatId).map { it.name }
+    }
+    val name = remember(taken) {
+        generateSequence(1) { it + 1 }
+            .map { if (it == 1) "Submitted team" else "Submitted team $it" }
+            .first { name -> taken.none { it.equals(name, ignoreCase = true) } }
+    }
+    TeamTextDialog(ListedTeam(name, "", formatId), taken, onDismiss, onSubmitted, submits = true)
+}
+
 @Composable
 private fun TeamTextDialog(
     team: ListedTeam,
     taken: List<String>,
     onDismiss: () -> Unit,
-    onSaved: (String) -> Unit
+    onSaved: (String) -> Unit,
+    submits: Boolean = false
 ) {
     val formatId = team.rulesFormat
     var name by rememberSaveable { mutableStateOf(team.name) }
     var text by rememberSaveable { mutableStateOf(team.text) }
     var failed by remember { mutableStateOf(false) }
     val view = remember(text, formatId) { TeamsBridge.describe(text, formatId) }
-    val replaces = taken.any { it.equals(name.trim(), ignoreCase = true) } &&
-        !(team.author == null && name.trim() == team.name)
+    val isTaken = taken.any { it.equals(name.trim(), ignoreCase = true) }
+    val replaces = !submits && isTaken && !(team.author == null && name.trim() == team.name)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (team.text.isEmpty()) "New team" else "Edit team") },
+        title = {
+            Text(
+                when {
+                    submits -> "Submit team"
+                    team.text.isEmpty() -> "New team"
+                    else -> "Edit team"
+                }
+            )
+        },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -361,17 +388,30 @@ private fun TeamTextDialog(
                 if (replaces) {
                     Text("Replaces your team of that name.", color = XDColors.Warning, fontSize = 13.sp)
                 }
+                if (submits && isTaken) {
+                    Text("There is a team of that name.", color = XDColors.Bad, fontSize = 13.sp)
+                }
                 if (failed) Text("Could not save the team.", color = XDColors.Bad, fontSize = 13.sp)
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    val stored = SaveImportBridge.saveTeam(name.trim(), text)
+                    // Submitted teams play at level 100, which a set without a level line has. The
+                    // formats XD itself holds to level 50 would refuse them.
+                    val stored = SaveImportBridge.saveTeam(
+                        name.trim(),
+                        if (submits && FormatBridge.fixedLevel(formatId) != 50) {
+                            text.replace(Regex("(?im)^[ \\t]*level:.*(\\r?\\n)?"), "")
+                        } else {
+                            text
+                        }
+                    )
                     if (stored.isEmpty()) failed = true else onSaved(stored)
                 },
-                enabled = name.isNotBlank() && text.isNotBlank()
-            ) { Text("Save") }
+                enabled = name.isNotBlank() && text.isNotBlank() &&
+                    (!submits || (!isTaken && view.mons.isNotEmpty()))
+            ) { Text(if (submits) "Submit" else "Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
