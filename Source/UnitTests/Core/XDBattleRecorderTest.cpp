@@ -269,7 +269,19 @@ TEST_F(XDBattleRecorderTest, KeepsTheScoreOfAWatchedBattle)
   EXPECT_EQ(far.members[0].hp, 0);
   EXPECT_FALSE(far.members[0].out);
 
-  // A transformed Pokemon stays itself.
+  // Heal Bell reaches the bench: B goes out paralysed, A comes in for it and is the one to ring.
+  Mon(1, 'K', 100);
+  Field();
+  EXPECT_EQ((*XDBattleRecorder::GetScore())[0].members[1].status, "par");
+  Use(0, 215, 0);
+  EXPECT_EQ((*XDBattleRecorder::GetScore())[0].members[1].status, "");
+
+  // A transformed Pokemon stays itself, also as a teammate's species.
+  Put16(Data(3), 3);
+  Hp(3, 80);
+  score = XDBattleRecorder::GetScore();
+  EXPECT_EQ((*score)[1].members[0].hp, 0);
+  EXPECT_EQ((*score)[1].members[1].hp, 80);
   Put16(Data(3), 200);
   Hp(3, 70);
   score = XDBattleRecorder::GetScore();
@@ -282,6 +294,25 @@ TEST_F(XDBattleRecorderTest, KeepsTheScoreOfAWatchedBattle)
   EXPECT_TRUE(XDBattleRecorder::GetScore());
   XDBattleRecorder::SetWatched(std::nullopt);
   EXPECT_FALSE(XDBattleRecorder::GetScore());
+  XDBattleRecorder::ClearTeams();
+}
+
+// Team members can share all four moves.
+TEST_F(XDBattleRecorderTest, ScoresOnlyTheOneBroughtOfTwoAlike)
+{
+  const std::vector<XDBattleRecorder::TeamMember> team{{1, 50, 100, 0, {1, 2, 0, 0}, "A"},
+                                                       {2, 50, 100, 0, {2, 2, 0, 0}, "B"},
+                                                       {9, 50, 100, 0, {1, 2, 0, 0}, "I"}};
+  XDBattleRecorder::SetTeams(team, team);
+  Watch();
+  Start();
+  Brought(1, 2);
+  Field();
+  const auto score = XDBattleRecorder::GetScore();
+  ASSERT_TRUE(score);
+  ASSERT_EQ((*score)[0].members.size(), 2u);
+  EXPECT_EQ((*score)[0].left, 2);
+  EXPECT_EQ((*score)[0].members[1].name, "B");
   XDBattleRecorder::ClearTeams();
 }
 

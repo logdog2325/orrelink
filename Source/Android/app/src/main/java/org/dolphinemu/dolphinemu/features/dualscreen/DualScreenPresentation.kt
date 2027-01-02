@@ -9,6 +9,7 @@ import android.view.Display
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.core.view.isNotEmpty
@@ -69,6 +70,10 @@ class DualScreenPresentation(
         if (!::container.isInitialized) {
             return
         }
+
+        // The score is only a picture: the controller and Back stay with the game's screen.
+        val notFocusable = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        window?.setFlags(if (mode == Mode.WATCH_SCORE) notFocusable else 0, notFocusable)
 
         container.removeAllViews()
         when (mode) {

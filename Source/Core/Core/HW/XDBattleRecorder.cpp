@@ -59,6 +59,7 @@ constexpr u32 MON_PP = 0x82;         // u8, every 4 bytes for the four moves
 
 constexpr u8 RESULT_MISSED = 0x45;
 constexpr u16 MOVE_PROTECT = 182, MOVE_DETECT = 197;
+constexpr u16 MOVE_HEAL_BELL = 215, MOVE_AROMATHERAPY = 312;
 // Held items (Gen 3 item IDs) the record names when they act.
 constexpr u16 ITEM_SITRUS_BERRY = 142;
 constexpr u16 ITEM_WHITE_HERB = 180;
@@ -138,6 +139,8 @@ std::array<std::vector<TeamMember>, 2> s_teams;
 // From the GBA link: each side's Pokemon in battle, by their moves, and whether it is a single
 // battle. Guarded by s_teams_mutex.
 std::array<std::vector<std::array<u16, 4>>, 2> s_brought;
+// The places those have in the team.
+std::array<std::vector<size_t>, 2> s_brought_places;
 bool s_singles = false;
 // Guarded by s_teams_mutex too.
 std::optional<Watched> s_watched;
@@ -400,6 +403,12 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
       const u16 move = Read16(mem, SLOTS[i] + SLOT_MOVE + MOVE_ID);
       const std::optional<int> aim = SlotOf(target);
       SettleAttack(battle);
+      // They cure those on the bench too, which are not read.
+      if (move == MOVE_HEAL_BELL || move == MOVE_AROMATHERAPY)
+      {
+        for (ScoreMember& member : battle.score[i / 2])
+          member.status.clear();
+      }
       battle.log.push_back("|");
       battle.log.push_back(fmt::format("|move|{}|{}|{}", Who(battle, i), MoveName(move),
                                        aim ? Who(battle, *aim) : std::string{}));
@@ -594,9 +603,14 @@ void UpdateScore(Battle& battle)
     if (state.pokemon == 0)
       continue;
     std::vector<ScoreMember>& team = battle.score[i / 2];
-    // A transformed Pokemon has another species, but is still the one that came in.
-    if (const int index = MemberIndex(battle, i); index >= 0)
-      battle.score_member[i] = index;
+    // A transformed Pokemon has another species, maybe a teammate's, but is still the one that
+    // came in.
+    const std::vector<TeamMember>& members = battle.teams[i / 2];
+    const int held = battle.score_member[i];
+    const int found = MemberIndex(battle, i);
+    const bool still_held = held >= 0 && members[held].name == state.name;
+    if (found >= 0 && !(still_held && members[found].name != state.name))
+      battle.score_member[i] = found;
     const int index = battle.score_member[i];
     if (index < 0 || index >= static_cast<int>(team.size()))
       continue;
@@ -609,20 +623,18 @@ void UpdateScore(Battle& battle)
   std::array<ScoreSide, 2> score;
   for (size_t side = 0; side < 2; ++side)
   {
-    const std::vector<std::array<u16, 4>>& brought = s_brought[side];
-    const auto was_brought = [&](size_t index) {
-      return std::ranges::any_of(brought, [&](const std::array<u16, 4>& moves) {
-        return Sorted(moves) == Sorted(battle.teams[side][index].moves);
-      });
-    };
-    size_t found = 0;
-    for (size_t i = 0; i < battle.score[side].size(); ++i)
-      found += was_brought(i);
-    // All of them, should the two lists not fit together.
-    const bool known = !brought.empty() && found == brought.size();
+    const std::vector<size_t>& places = s_brought_places[side];
+    const std::vector<TeamMember>& team = battle.teams[side];
+    // All of the team, should the two lists not fit together.
+    bool known = !places.empty();
+    for (size_t i = 0; i < places.size() && known; ++i)
+    {
+      known =
+          places[i] < team.size() && Sorted(s_brought[side][i]) == Sorted(team[places[i]].moves);
+    }
     for (size_t i = 0; i < battle.score[side].size(); ++i)
     {
-      if (known && !was_brought(i))
+      if (known && std::ranges::find(places, i) == places.end())
         continue;
       ScoreMember& member = score[side].members.emplace_back(battle.score[side][i]);
       for (size_t slot = side * 2; slot < side * 2 + 2; ++slot)
@@ -882,6 +894,7 @@ void OnField(Core::System& system)
     std::lock_guard lock(s_teams_mutex);
     s_options.clear();
     s_brought = {};
+    s_brought_places = {};
     s_singles = false;
     return;
   }
@@ -974,7 +987,10 @@ void OnLinkWrite(int device, const u8* word)
       for (size_t m = 0; m < 4; ++m)
         moves[m] = static_cast<u16>((*block)[at + 2 * m] | ((*block)[at + 2 * m + 1] << 8));
       if (moves != std::array<u16, 4>{})
+      {
         brought.push_back(moves);
+        s_brought_places[device - 1].push_back(((*block)[i / 2] >> (i % 2 * 4)) & 0xF);
+      }
     }
   }
   block.reset();
