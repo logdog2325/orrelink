@@ -1,0 +1,34 @@
+From 055fa107b772544551f3e12ec5fc3603fc78b070 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 21:44:28 -0800
+Subject: [PATCH] Android: keep the screen on while a room is open
+
+---
+ .../dolphinemu/features/netplay/ui/NetplayActivity.kt         | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/netplay/ui/NetplayActivity.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/netplay/ui/NetplayActivity.kt
+index 00e4e527d8..0ffc814ede 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/netplay/ui/NetplayActivity.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/netplay/ui/NetplayActivity.kt
+@@ -5,6 +5,7 @@ package org.dolphinemu.dolphinemu.features.netplay.ui
+ import android.content.Context
+ import android.content.Intent
+ import android.os.Bundle
++import android.view.WindowManager
+ import androidx.activity.compose.setContent
+ import androidx.activity.enableEdgeToEdge
+ import androidx.appcompat.app.AppCompatActivity
+@@ -40,6 +41,9 @@ class NetplayActivity : AppCompatActivity(), ThemeProvider {
+             return
+         }
+ 
++        // Asleep, the device drops out of the room, and a start that lands then never opens the game.
++        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++
+         val viewModel = ViewModelProvider(this, NetplayViewModel.Factory(session, NetworkHelper))[NetplayViewModel::class.java]
+ 
+         viewModel.launchGame
+-- 
+2.39.5 (Apple Git-154)
+
