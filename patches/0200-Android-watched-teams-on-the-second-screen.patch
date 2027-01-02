@@ -1,0 +1,416 @@
+From ac9ec4059bd6119a9aa97219686a6cff903e59d7 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:03:58 -0800
+Subject: [PATCH] Android: both teams of a watched battle on the second screen
+
+While they are chosen on the "Watch a battle" page and during the battle,
+with the trainers and the Pokemon pictures. A random team shows once the
+battle has picked it.
+---
+ .../dualscreen/DualScreenPresentation.kt      |  15 +-
+ .../dualscreen/ExternalDisplayManager.kt      |  16 +-
+ .../features/xdnetplay/BattleStyleBridge.kt   |   6 +
+ .../features/xdnetplay/ui/WatchTeamsScreen.kt | 197 ++++++++++++++++++
+ .../features/xdnetplay/ui/XDLauncherScreen.kt |   1 +
+ .../jni/NetPlay/NetPlayIndexBridge.cpp        |   7 +
+ .../Core/UICommon/XDNetplay/WatchBattle.cpp   |  12 ++
+ Source/Core/UICommon/XDNetplay/WatchBattle.h  |   4 +
+ 8 files changed, 252 insertions(+), 6 deletions(-)
+ create mode 100644 Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
+
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
+index 2d4cd89cb9..7241ff10aa 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
+@@ -10,17 +10,20 @@ import android.view.InputDevice
+ import android.view.KeyEvent
+ import android.view.MotionEvent
+ import android.widget.FrameLayout
++import androidx.activity.ComponentActivity
+ import androidx.core.view.isNotEmpty
+ import org.dolphinemu.dolphinemu.features.input.model.ControllerInterface
++import org.dolphinemu.dolphinemu.features.xdnetplay.ui.watchedTeamsView
+ 
+ class DualScreenPresentation(
+-    outerContext: Context,
++    private val outerContext: Context,
+     display: Display
+ ) : Presentation(outerContext, display) {
+     enum class Mode {
+         EMPTY,
+         WII_POINTER,
+-        GBA_SCREEN
++        GBA_SCREEN,
++        WATCHED_TEAMS
+     }
+ 
+     private lateinit var container: FrameLayout
+@@ -81,6 +84,14 @@ class DualScreenPresentation(
+                 container.addView(gbaView, fullSizeLayoutParams())
+             }
+ 
++            Mode.WATCHED_TEAMS -> {
++                pointerView = null
++                gbaView = null
++                (outerContext as? ComponentActivity)?.let { watchedTeamsView(it) }?.let {
++                    container.addView(it, fullSizeLayoutParams())
++                }
++            }
++
+             Mode.EMPTY -> {
+                 pointerView?.clearPointerState()
+                 pointerView = null
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
+index f7a443a559..8bd3cfc838 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
+@@ -9,6 +9,7 @@ import android.os.Looper
+ import android.view.Display
+ import org.dolphinemu.dolphinemu.NativeLibrary
+ import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
++import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
+ 
+ class ExternalDisplayManager(private val context: Context) : DisplayManager.DisplayListener,
+     GbaHostBridge.Listener {
+@@ -94,6 +95,12 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
+     }
+ 
+     private fun resolveMode(): DualScreenPresentation.Mode {
++        // Both GBAs are the bots' there, and neither has a picture. The teams are known before the
++        // game's metadata is, and nothing refreshes this later on.
++        if (BattleStyleBridge.watchedTeams() != null) {
++            return DualScreenPresentation.Mode.WATCHED_TEAMS
++        }
++
+         if (!NativeLibrary.IsGameMetadataValid()) {
+             return DualScreenPresentation.Mode.EMPTY
+         }
+@@ -121,11 +128,12 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
+     }
+ 
+     companion object {
+-        fun hasPresentationDisplay(context: Context): Boolean {
+-            val displayManager =
++        fun hasPresentationDisplay(context: Context): Boolean = presentationDisplay(context) != null
++
++        fun presentationDisplay(context: Context): Display? =
++            findPresentationDisplay(
+                 context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+-            return findPresentationDisplay(displayManager) != null
+-        }
++            )
+ 
+         private fun findPresentationDisplay(displayManager: DisplayManager): Display? {
+             val defaultName = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.name
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
+index b43acecc8d..d395db85bc 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
+@@ -111,6 +111,12 @@ object BattleStyleBridge {
+ 
+     private external fun nativeIsWatching(): Boolean
+ 
++    /** The names of the two teams of a watched battle, from its boot to its end; else null. */
++    fun watchedTeams(): Pair<String, String>? =
++        nativeWatchedTeams().takeIf { it.size == 2 }?.let { it[0] to it[1] }
++
++    private external fun nativeWatchedTeams(): Array<String>
++
+     /** Whether the bot plays in this process: a practice or watched battle. */
+     fun isBotBattle(): Boolean = nativeIsBotBattle()
+ 
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
+new file mode 100644
+index 0000000000..acc023b3ca
+--- /dev/null
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
+@@ -0,0 +1,197 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++package org.dolphinemu.dolphinemu.features.xdnetplay.ui
++
++import android.app.Presentation
++import android.os.Bundle
++import android.view.Display
++import android.view.View
++import android.view.WindowManager
++import androidx.activity.ComponentActivity
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.ComposeView
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.setViewTreeLifecycleOwner
++import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import org.dolphinemu.dolphinemu.features.dualscreen.ExternalDisplayManager
++import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
++import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
++import org.dolphinemu.dolphinemu.features.xdnetplay.BattleStyleBridge
++import org.dolphinemu.dolphinemu.features.xdnetplay.SaveImportBridge
++import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
++
++/**
++ * Both teams of "Watch a battle" side by side, for the second screen: while they are chosen and
++ * during the battle. A random team shows once the battle has picked it.
++ */
++@Composable
++private fun WatchTeamsScreen(setup: WatchSetup, formatId: Int) {
++    OrreTheme {
++        SeaBackground {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(10.dp),
++                modifier = Modifier.fillMaxSize().padding(10.dp)
++            ) {
++                // The names shared core gives the two (WatchBattle::NAMES).
++                val side = Modifier.weight(1f).fillMaxHeight()
++                WatchedTeam("CHOBOT", setup.model1, setup.team1, formatId, side)
++                WatchedTeam("CHOBOT2", setup.model2, setup.team2, formatId, side)
++            }
++        }
++    }
++}
++
++@Composable
++private fun WatchedTeam(
++    name: String,
++    modelId: Int,
++    team: String,
++    formatId: Int,
++    modifier: Modifier
++) {
++    // Found as shared core finds it: a sample team of this format first, then a saved team. Anything
++    // else is played as a random one.
++    val mons = remember(team, formatId) {
++        val text = TeamsBridge.sampleTeams(formatId).find { it.name == team }?.text
++            ?: if (team in SaveImportBridge.listSavedTeams()) {
++                SaveImportBridge.loadSavedTeam(team)
++            } else {
++                ""
++            }
++        if (team.isEmpty() || text.isEmpty()) emptyList()
++        else TeamsBridge.describe(text, formatId).mons
++    }
++    SeaPanel(null, modifier) {
++        Row(verticalAlignment = Alignment.CenterVertically) {
++            TeamsBridge.trainerFace(modelId)?.let {
++                Image(it, contentDescription = null, modifier = Modifier.size(80.dp, 60.dp))
++                Spacer(Modifier.width(8.dp))
++            }
++            Column {
++                Text(name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
++                Text(
++                    text = if (mons.isEmpty()) "Random sample team" else team,
++                    color = XDColors.TextDim,
++                    fontSize = 13.sp,
++                    maxLines = 2,
++                    overflow = TextOverflow.Ellipsis
++                )
++            }
++        }
++        mons.forEach { mon ->
++            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
++                MonSprite(mon.species, 52.dp)
++                Spacer(Modifier.width(8.dp))
++                Column {
++                    Text(mon.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
++                    Text(
++                        mon.item, color = XDColors.TextDim, fontSize = 12.sp, maxLines = 1,
++                        overflow = TextOverflow.Ellipsis
++                    )
++                }
++            }
++        }
++    }
++}
++
++/** The view of a window of its own, which has none of the activity's owners that Compose needs. */
++private fun Presentation.composeView(
++    activity: ComponentActivity,
++    content: @Composable () -> Unit
++): View {
++    window?.decorView?.let {
++        it.setViewTreeLifecycleOwner(activity)
++        it.setViewTreeSavedStateRegistryOwner(activity)
++    }
++    return ComposeView(context).apply { setContent(content) }
++}
++
++/** The teams of the running watched battle, or null when there is none. */
++fun Presentation.watchedTeamsView(activity: ComponentActivity): View? {
++    val teams = BattleStyleBridge.watchedTeams() ?: return null
++    val setup = WatchSetup(
++        team1 = teams.first,
++        team2 = teams.second,
++        model1 = IntSetting.MAIN_XD_WATCH_MODEL_1.int,
++        model2 = IntSetting.MAIN_XD_WATCH_MODEL_2.int
++    )
++    val formatId = IntSetting.MAIN_XD_FORMAT.int
++    return composeView(activity) { WatchTeamsScreen(setup, formatId) }
++}
++
++private class WatchTeamsPresentation(
++    private val activity: ComponentActivity,
++    display: Display,
++    private val content: @Composable () -> Unit
++) : Presentation(activity, display) {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        // Only a picture: the controller stays with the menu on the main screen.
++        window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
++        setContentView(composeView(activity, content))
++    }
++}
++
++/** Shows the chosen teams on the second screen, if there is one, as long as this is on the page. */
++@Composable
++fun WatchTeamsOnSecondScreen(setup: WatchSetup, formatId: Int) {
++    val activity = LocalContext.current as? ComponentActivity ?: return
++    val shownSetup by rememberUpdatedState(setup)
++    val shownFormat by rememberUpdatedState(formatId)
++    DisposableEffect(activity) {
++        var presentation: Presentation? = null
++        fun hide() {
++            presentation?.dismiss()
++            presentation = null
++        }
++        // Adding the observer replays the events up to now, so this also shows it at once.
++        val observer = LifecycleEventObserver { _, event ->
++            if (event == Lifecycle.Event.ON_RESUME) {
++                hide()
++                val display = ExternalDisplayManager.presentationDisplay(activity)
++                if (display != null && BooleanSetting.MAIN_DUAL_SCREEN_EXTERNAL_DISPLAY.boolean) {
++                    val shown = WatchTeamsPresentation(activity, display) {
++                        WatchTeamsScreen(shownSetup, shownFormat)
++                    }
++                    try {
++                        shown.show()
++                        presentation = shown
++                    } catch (_: WindowManager.InvalidDisplayException) {
++                        // The display went away in between.
++                    }
++                }
++            } else if (event == Lifecycle.Event.ON_PAUSE) {
++                // The battle puts its own there.
++                hide()
++            }
++        }
++        activity.lifecycle.addObserver(observer)
++        onDispose {
++            activity.lifecycle.removeObserver(observer)
++            hide()
++        }
++    }
++}
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
+index 372ea9f1bd..45af2b0cfc 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
+@@ -477,6 +477,7 @@ private fun WatchPage(
+     onChanged: (WatchSetup) -> Unit,
+     onWatch: () -> Unit
+ ) {
++    WatchTeamsOnSecondScreen(setup, formatId)
+     TwoColumns(
+         left = {
+             // The names shared core gives the two (WatchBattle::NAMES).
+diff --git a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+index 4307071c46..d038328a5b 100644
+--- a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
++++ b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+@@ -534,6 +534,13 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsWatc
+   return static_cast<jboolean>(XDNetplay::WatchBattle::IsRunning());
+ }
+ 
++JNIEXPORT jobjectArray JNICALL
++Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatchedTeams(JNIEnv* env,
++                                                                                       jobject)
++{
++  return SpanToJStringArray(env, XDNetplay::WatchBattle::TeamNames());
++}
++
+ JNIEXPORT jboolean JNICALL
+ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsBotBattle(JNIEnv*,
+                                                                                       jobject)
+diff --git a/Source/Core/UICommon/XDNetplay/WatchBattle.cpp b/Source/Core/UICommon/XDNetplay/WatchBattle.cpp
+index 65e0b673b3..c44d3e690b 100644
+--- a/Source/Core/UICommon/XDNetplay/WatchBattle.cpp
++++ b/Source/Core/UICommon/XDNetplay/WatchBattle.cpp
+@@ -28,6 +28,8 @@ namespace XDNetplay::WatchBattle
+ #ifdef HAS_LIBMGBA
+ namespace
+ {
++std::vector<std::string> s_team_names;
++
+ // What the bot across the field may know: the six of the team preview, or only their number where
+ // nothing is shown.
+ std::vector<int> ShownSpecies(const std::vector<Bot::TeamMon>& team, Bot::Format format)
+@@ -100,6 +102,7 @@ bool Prepare(std::string* error)
+       "watched battle team1=\"{}\" team2=\"{}\" model1={:#x} model2={:#x} music={} venue={}",
+       players[0].team_name, players[1].team_name, look.host_model, look.guest_model_fallback,
+       look.music, look.venue));
++  s_team_names = {players[0].team_name, players[1].team_name};
+   XDPracticeMode::ArmWatched(std::move(players), format,
+                              std::string(FormatRules::FormatDisplayName(format_id)));
+   return true;
+@@ -116,6 +119,15 @@ bool IsRunning()
+ #endif
+ }
+ 
++std::vector<std::string> TeamNames()
++{
++#ifdef HAS_LIBMGBA
++  if (XDPracticeMode::IsWatched())
++    return s_team_names;
++#endif
++  return {};
++}
++
+ bool End()
+ {
+   if (!IsRunning())
+diff --git a/Source/Core/UICommon/XDNetplay/WatchBattle.h b/Source/Core/UICommon/XDNetplay/WatchBattle.h
+index 36ce5e0803..c11240938e 100644
+--- a/Source/Core/UICommon/XDNetplay/WatchBattle.h
++++ b/Source/Core/UICommon/XDNetplay/WatchBattle.h
+@@ -5,6 +5,7 @@
+ 
+ #include <array>
+ #include <string>
++#include <vector>
+ 
+ // "Watch a battle" of the launchers: XD offline with the practice bot on both GBAs. Each has a save
+ // of its own in <User>/XDNetplay/Practice/, so none of the player's saves is used. The teams,
+@@ -23,6 +24,9 @@ bool Prepare(std::string* error);
+ 
+ // Whether a watched battle is running: only then is there an "End battle".
+ bool IsRunning();
++// The names of the two teams, a random one's too, from Prepare() to the end of the battle; else
++// none. Host thread.
++std::vector<std::string> TeamNames();
+ // "End battle": stops the game, and with that writes the log. Does nothing and returns false unless
+ // IsRunning(). Host thread.
+ bool End();
+-- 
+2.39.5 (Apple Git-154)
+
