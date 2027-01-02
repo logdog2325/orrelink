@@ -1,0 +1,213 @@
+From 051abde7a65a6f03e07dc5d33c47d6c8e5a6994a Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:12:21 -0800
+Subject: [PATCH] Android: Submit team for both sides of a watched battle
+
+Takes Showdown text, keeps it with the saved teams and picks it. Submitted
+teams play at level 100, except in the formats held to level 50.
+---
+ .../features/xdnetplay/ui/TeamsScreen.kt      | 54 ++++++++++++++++---
+ .../features/xdnetplay/ui/XDLauncherScreen.kt | 45 ++++++++++++----
+ 2 files changed, 82 insertions(+), 17 deletions(-)
+
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/TeamsScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/TeamsScreen.kt
+index 4f9b0164b2..8e1fa8489a 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/TeamsScreen.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/TeamsScreen.kt
+@@ -318,23 +318,50 @@ private fun TeamPanel(
+     }
+ }
+ 
++/**
++ * Takes a team's Showdown text for a bot and saves it under a name of its own, which goes to
++ * [onSubmitted].
++ */
++@Composable
++fun SubmitTeamDialog(formatId: Int, onDismiss: () -> Unit, onSubmitted: (String) -> Unit) {
++    // A sample team of the same name would be played instead.
++    val taken = remember(formatId) {
++        SaveImportBridge.listSavedTeams() + TeamsBridge.sampleTeams(formatId).map { it.name }
++    }
++    val name = remember(taken) {
++        generateSequence(1) { it + 1 }
++            .map { if (it == 1) "Submitted team" else "Submitted team $it" }
++            .first { name -> taken.none { it.equals(name, ignoreCase = true) } }
++    }
++    TeamTextDialog(ListedTeam(name, "", formatId), taken, onDismiss, onSubmitted, submits = true)
++}
++
+ @Composable
+ private fun TeamTextDialog(
+     team: ListedTeam,
+     taken: List<String>,
+     onDismiss: () -> Unit,
+-    onSaved: (String) -> Unit
++    onSaved: (String) -> Unit,
++    submits: Boolean = false
+ ) {
+     val formatId = team.rulesFormat
+     var name by rememberSaveable { mutableStateOf(team.name) }
+     var text by rememberSaveable { mutableStateOf(team.text) }
+     var failed by remember { mutableStateOf(false) }
+     val view = remember(text, formatId) { TeamsBridge.describe(text, formatId) }
+-    val replaces = taken.any { it.equals(name.trim(), ignoreCase = true) } &&
+-        !(team.author == null && name.trim() == team.name)
++    val isTaken = taken.any { it.equals(name.trim(), ignoreCase = true) }
++    val replaces = !submits && isTaken && !(team.author == null && name.trim() == team.name)
+     AlertDialog(
+         onDismissRequest = onDismiss,
+-        title = { Text(if (team.text.isEmpty()) "New team" else "Edit team") },
++        title = {
++            Text(
++                when {
++                    submits -> "Submit team"
++                    team.text.isEmpty() -> "New team"
++                    else -> "Edit team"
++                }
++            )
++        },
+         text = {
+             Column(
+                 Modifier.verticalScroll(rememberScrollState()),
+@@ -361,17 +388,30 @@ private fun TeamTextDialog(
+                 if (replaces) {
+                     Text("Replaces your team of that name.", color = XDColors.Warning, fontSize = 13.sp)
+                 }
++                if (submits && isTaken) {
++                    Text("There is a team of that name.", color = XDColors.Bad, fontSize = 13.sp)
++                }
+                 if (failed) Text("Could not save the team.", color = XDColors.Bad, fontSize = 13.sp)
+             }
+         },
+         confirmButton = {
+             TextButton(
+                 onClick = {
+-                    val stored = SaveImportBridge.saveTeam(name.trim(), text)
++                    // Submitted teams play at level 100, which a set without a level line has. The
++                    // formats XD itself holds to level 50 would refuse them.
++                    val stored = SaveImportBridge.saveTeam(
++                        name.trim(),
++                        if (submits && FormatBridge.fixedLevel(formatId) != 50) {
++                            text.replace(Regex("(?im)^[ \\t]*level:.*(\\r?\\n)?"), "")
++                        } else {
++                            text
++                        }
++                    )
+                     if (stored.isEmpty()) failed = true else onSaved(stored)
+                 },
+-                enabled = name.isNotBlank() && text.isNotBlank()
+-            ) { Text("Save") }
++                enabled = name.isNotBlank() && text.isNotBlank() &&
++                    (!submits || (!isTaken && view.mons.isNotEmpty()))
++            ) { Text(if (submits) "Submit" else "Save") }
+         },
+         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+     )
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
+index 45af2b0cfc..a1e78a3b2d 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/XDLauncherScreen.kt
+@@ -437,17 +437,18 @@ private fun TwoColumns(
+ private fun BotTeamDropdown(
+     team: String,
+     formatId: Int,
++    modifier: Modifier = Modifier,
+     description: String? = null,
++    saved: List<String> = remember { SaveImportBridge.listSavedTeams() },
+     onSelected: (String) -> Unit
+ ) {
+     // "" is the random pick. A saved team named like a listed sample team is left out: shared
+     // core would use the sample. Only the sample teams of the current format are listed; a team from
+     // another format's list shows as random and stays stored until the player picks here.
+-    val teams = remember(formatId) {
++    val teams = remember(formatId, saved) {
+         val samples = TeamsBridge.sampleTeams(formatId).map { it.name }
+         listOf("") +
+-            SaveImportBridge.listSavedTeams()
+-                .filter { it !in samples } +
++            saved.filter { it !in samples } +
+             samples
+     }
+     // The format picker is a plain list of numbered names; here the number is the place in the
+@@ -460,7 +461,7 @@ private fun BotTeamDropdown(
+         selectedId = teams.indexOf(team).coerceAtLeast(0),
+         fallbackId = 0,
+         onSelected = { onSelected(teams[it]) },
+-        modifier = Modifier.fillMaxWidth(),
++        modifier = modifier.fillMaxWidth(),
+         description = description
+     )
+ }
+@@ -478,21 +479,37 @@ private fun WatchPage(
+     onWatch: () -> Unit
+ ) {
+     WatchTeamsOnSecondScreen(setup, formatId)
++    var saved by remember { mutableStateOf(SaveImportBridge.listSavedTeams()) }
++    // The side a team is being submitted for, 0 for none.
++    var submitFor by rememberSaveable { mutableStateOf(0) }
++    if (submitFor != 0) {
++        SubmitTeamDialog(
++            formatId = formatId,
++            onDismiss = { submitFor = 0 },
++            onSubmitted = { name ->
++                saved = SaveImportBridge.listSavedTeams()
++                onChanged(if (submitFor == 1) setup.copy(team1 = name) else setup.copy(team2 = name))
++                submitFor = 0
++            }
++        )
++    }
+     TwoColumns(
+         left = {
+             // The names shared core gives the two (WatchBattle::NAMES).
+             SeaPanel("CHOBOT") {
+                 WatchedPlayer(
+-                    "CHOBOT", setup.model1, setup.team1, formatId, modelOptions,
++                    "CHOBOT", setup.model1, setup.team1, formatId, saved, modelOptions,
+                     onModel = { onChanged(setup.copy(model1 = it)) },
+-                    onTeam = { onChanged(setup.copy(team1 = it)) }
++                    onTeam = { onChanged(setup.copy(team1 = it)) },
++                    onSubmit = { submitFor = 1 }
+                 )
+             }
+             SeaPanel("CHOBOT2") {
+                 WatchedPlayer(
+-                    "CHOBOT2", setup.model2, setup.team2, formatId, modelOptions,
++                    "CHOBOT2", setup.model2, setup.team2, formatId, saved, modelOptions,
+                     onModel = { onChanged(setup.copy(model2 = it)) },
+-                    onTeam = { onChanged(setup.copy(team2 = it)) }
++                    onTeam = { onChanged(setup.copy(team2 = it)) },
++                    onSubmit = { submitFor = 2 }
+                 )
+             }
+         },
+@@ -540,9 +557,11 @@ private fun WatchedPlayer(
+     modelId: Int,
+     team: String,
+     formatId: Int,
++    saved: List<String>,
+     modelOptions: List<BattleStyleBridge.StyleOption>,
+     onModel: (Int) -> Unit,
+-    onTeam: (String) -> Unit
++    onTeam: (String) -> Unit,
++    onSubmit: () -> Unit
+ ) {
+     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         BattleStyleDropdown(
+@@ -554,7 +573,13 @@ private fun WatchedPlayer(
+             modifier = Modifier.fillMaxWidth(),
+             description = "Trainer of $name"
+         )
+-        BotTeamDropdown(team, formatId, "Team of $name", onTeam)
++        Row(verticalAlignment = Alignment.CenterVertically) {
++            BotTeamDropdown(
++                team, formatId, Modifier.weight(1f), "Team of $name", saved, onTeam
++            )
++            Spacer(Modifier.width(8.dp))
++            OutlinedButton(onClick = onSubmit) { Text("Submit team") }
++        }
+     }
+ }
+ 
+-- 
+2.39.5 (Apple Git-154)
+
