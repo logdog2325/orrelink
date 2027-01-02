@@ -1,0 +1,934 @@
+From dc05ac3bf73c7ad5c678ec174b960861b7453e98 Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 23:44:51 -0800
+Subject: [PATCH] Netplay: no false "Out of sync" in rooms that mix CPUs
+
+The state check named a moment of the battle by the count of GBA link
+writes. Between different CPU cores one machine can need a write more for
+the same transfer, so equal counts stopped meaning equal moments and a good
+battle got the warning. In those rooms the reports now go by the field of
+XD's own clock, without the link handshake, the upload and data bursts.
+
+Games that are lastingly one field apart are reported as out of sync too,
+and an in-game reset starts the comparison over. Rooms without the clock
+pick the same writes as before. The message layout is unchanged.
+---
+ Source/Core/Core/HLE/HLE_XD.cpp             |  48 +++++
+ Source/Core/Core/HLE/HLE_XD.h               |  46 +++++
+ Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp  |  49 +++--
+ Source/Core/Core/NetPlayClient.cpp          |  64 ++++---
+ Source/Core/Core/NetPlayClient.h            |   6 +-
+ Source/Core/Core/NetPlayProto.h             |  10 +-
+ Source/Core/Core/NetPlayServer.cpp          | 100 +++++++----
+ Source/Core/Core/NetPlayServer.h            |  17 +-
+ Source/UnitTests/Core/NetPlayCompatTest.cpp | 190 ++++++++++++++++++++
+ 9 files changed, 433 insertions(+), 97 deletions(-)
+
+diff --git a/Source/Core/Core/HLE/HLE_XD.cpp b/Source/Core/Core/HLE/HLE_XD.cpp
+index 8246a26446..a6901baba9 100644
+--- a/Source/Core/Core/HLE/HLE_XD.cpp
++++ b/Source/Core/Core/HLE/HLE_XD.cpp
+@@ -7,6 +7,9 @@
+ #include <cstring>
+ #include <optional>
+ #include <span>
++#include <string>
++
++#include <fmt/format.h>
+ 
+ #include "Common/CommonTypes.h"
+ #include "Common/Config/Config.h"
+@@ -578,4 +581,49 @@ u32 XdDigestHash(const XdDigest& digest)
+   }
+   return h;
+ }
++
++std::optional<u32> StateSampler::OnWrite(int port, u32 write_count, std::optional<u32> field)
++{
++  if (port < 0 || static_cast<size_t>(port) >= m_ports.size())
++    return std::nullopt;
++  if (!field)
++  {
++    if (write_count == 0 || write_count % WRITES != 0)
++      return std::nullopt;
++    return write_count;
++  }
++
++  Port& p = m_ports[port];
++  if (p.field != field)
++  {
++    p.field = field;
++    p.writes = 0;
++  }
++  if (++p.writes > BURST_WRITES)
++    m_last_burst = field;
++
++  const u32 window = *field / FIELDS;
++  if (write_count < WRITES || p.window == window)
++    return std::nullopt;
++  // A window that opens in or after a burst is given up, not put off: the end of a burst is not
++  // the same field everywhere.
++  p.window = window;
++  if (m_last_burst && *field - *m_last_burst < QUIET_FIELDS)
++    return std::nullopt;
++  return TAG_FIELD | *field;
++}
++
++u32 StateTagSlot(u32 tag)
++{
++  if ((tag & StateSampler::TAG_FIELD) == 0)
++    return tag;
++  return StateSampler::TAG_FIELD | ((tag & ~StateSampler::TAG_FIELD) / StateSampler::FIELDS);
++}
++
++std::string StateTagName(u32 tag)
++{
++  if ((tag & StateSampler::TAG_FIELD) != 0)
++    return fmt::format("lf{}", tag & ~StateSampler::TAG_FIELD);
++  return fmt::format("{}", tag);
++}
+ }  // namespace HLE_XD
+diff --git a/Source/Core/Core/HLE/HLE_XD.h b/Source/Core/Core/HLE/HLE_XD.h
+index a1e03a8d2c..4296d9c94c 100644
+--- a/Source/Core/Core/HLE/HLE_XD.h
++++ b/Source/Core/Core/HLE/HLE_XD.h
+@@ -2,7 +2,10 @@
+ 
+ #pragma once
+ 
++#include <array>
++#include <optional>
+ #include <span>
++#include <string>
+ 
+ #include "Common/CommonTypes.h"
+ 
+@@ -83,4 +86,47 @@ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory);
+ XdDigest ComputeXdDigest(std::span<const u8> mem1);
+ // One word over every XdDigest field, for the netplay state check.
+ u32 XdDigestHash(const XdDigest& digest);
++
++// Picks the GC->GBA WRITEs at which the netplay state check reads XD, and names each one with a
++// tag that stands for the same moment of the game on every machine.
++//
++// Without the clock every machine runs the same CPU core, so the WRITE count of the port is that
++// name: every WRITES-th WRITE, tagged with the count.
++//
++// With the clock (rooms that mix CPU architectures) it is not: the link code polls and retries on
++// emulated time, which differs by a few ticks between the cores, so one machine can need a WRITE
++// more for the same transfer. Every later count then names another moment, and the RNG seed moves
++// every frame. There the first WRITE of a port in every FIELDS-th field of the clock is read,
++// tagged TAG_FIELD | field. A window only one machine reported is never compared. Machines in step
++// pick the same field of a window; the host takes different ones as a difference (StateTagSlot).
++// Left out there: the link handshake, and every burst (the client upload, the turn data) until
++// QUIET_FIELDS after it, on all ports: crcC covers the link driver, which can be at another step
++// of a transfer in the same field.
++class StateSampler
++{
++public:
++  static constexpr u32 WRITES = 256;
++  static constexpr u32 FIELDS = 128;
++  static constexpr u32 TAG_FIELD = 0x80000000;  // no WRITE count gets there
++  static constexpr u32 BURST_WRITES = 12;       // per field and port; XD's idle link makes 2 to 6
++  static constexpr u32 QUIET_FIELDS = 120;
++
++  // Call at every WRITE. write_count: the port's own count, this WRITE included. field: GetFields()
++  // while the clock is installed, else empty. The tag when this WRITE is one to report.
++  std::optional<u32> OnWrite(int port, u32 write_count, std::optional<u32> field);
++
++private:
++  struct Port
++  {
++    std::optional<u32> field;
++    u32 writes = 0;  // in that field
++    std::optional<u32> window;
++  };
++  std::array<Port, 4> m_ports;
++  std::optional<u32> m_last_burst;
++};
++// What the host pairs reports by: the WRITE count itself, or the window a field is in.
++u32 StateTagSlot(u32 tag);
++// A tag as the logs show it: "35072" for a WRITE count, "lf5774" for a field.
++std::string StateTagName(u32 tag);
+ }  // namespace HLE_XD
+diff --git a/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp b/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
+index d15ccffadb..ea374646a2 100644
+--- a/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
++++ b/Source/Core/Core/HW/SI/SI_DeviceGBAEmu.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <array>
+ #include <atomic>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+@@ -118,13 +119,17 @@ namespace
+ constexpr u32 XD_DISC_ID_GXXE = 0x47585845;  // "GXXE" at 0x80000000; anything else: no line
+ constexpr u32 XD_UPLOAD_WRITES = 26900;  // multiboot client upload, same as the OSD phase logic
+ constexpr u32 XD_MAX_LINES_PER_SOCKET = 80000;  // ~6 MB worst case, under the file cap
+-// Netplay state check: STATE_SAMPLE_WRITES in NetPlayClient.cpp (logged in 'statesync on').
+-constexpr u32 XD_STATESYNC_WRITES = 256;
++
++// Netplay state check: one for all ports, CPU thread only. What an earlier game left in it can
++// cost one sample of a later one at most.
++HLE_XD::StateSampler s_state_sampler;
+ }  // namespace
+ 
+ // One gba_detect 'xd' line: RNG seed + CRC32s of the battle state, keyed by
+-// wseq = m_diag_wr_count (this socket's session-lifetime GC->GBA WRITE ordinal,
+-// identical on every client up to the divergence, unlike the emulated tick).
++// wseq = m_diag_wr_count (this socket's session-lifetime GC->GBA WRITE ordinal).
++// Between machines with the same CPU core wseq is identical up to the divergence. Between
++// different cores it can run a few WRITEs apart while the games are in step (link
++// retries): compare those logs by lf.
+ // Written on the forced events (link-established, battle-locked, upload-done)
+ // and otherwise at a battle-phase WRITE only when seed/crcA/crcB changed since
+ // the last line on this socket, at most ~60 lines/s, never during the multiboot
+@@ -161,10 +166,10 @@ void CSIDevice_GBAEmu::LogXdState(const u8* request, const char* why, bool force
+   const u32 flags = xd.flags;
+   const u32 ctx = xd.ctx;
+   // OrreLink v1.5.12: XD's frame counters and the frame-exact logical time base
+-  // (HLE_XD, no per-call term). Identical on every machine at the same wseq while the games are
+-  // in step; lt=00000000 when the clock is not installed (solo, same-arch room).
+-  // v1.5.12: lf = the clock unit (sampled VI fields, 60/s in menus AND battle); pf = XD's
+-  // pass counter (30/s in battle); lt = Base + P*lf. Clock off: lf falls back to pf.
++  // (HLE_XD, no per-call term), identical on every machine while the games are in step; lt=00000000
++  // when the clock is not installed (solo, same-arch room). v1.5.12: lf = the clock unit (sampled
++  // VI fields, 60/s in menus AND battle); pf = XD's pass counter (30/s in battle); lt = Base +
++  // P*lf. Clock off: lf falls back to pf.
+   const u32 pf = HLE_XD::GetFrame(m_system);
+   const u32 lf = HLE_XD::IsInstalled() ? HLE_XD::GetFields() : pf;
+   const u32 lt =
+@@ -831,18 +836,24 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
+     if (m_link_established && m_last_cmd == EBufferCommands::CMD_WRITE_GBA)
+       LogXdState(buffer, "write", /*forced=*/false);
+ 
+-    // Netplay state check, XD part: XD's battle state at every 256th WRITE of this socket. The
+-    // WRITE is the game's own MMIO store, so every machine reads XD's memory after the same
+-    // instruction, which a pad pop (a CoreTiming event, landing wherever each JIT ended its
+-    // block) cannot promise; and the count is the wseq of the 'xd' lines, so both line up in a
+-    // log. Deliberately gated on nothing else: the link latches above read the GBA thread's link
+-    // flag and tick gaps, which differ per machine. Read only; the netplay client sends it.
+-    if (m_last_cmd == EBufferCommands::CMD_WRITE_GBA && m_diag_wr_count != 0 &&
+-        m_diag_wr_count % XD_STATESYNC_WRITES == 0 && Core::IsCPUThread() &&
+-        NetPlay::IsNetPlayRunning() && m_system.GetMemory().Read_U32(0x80000000) == XD_DISC_ID_GXXE)
++    // Netplay state check, XD part. The WRITE is the game's own MMIO store, so every machine reads
++    // XD's memory after the same instruction, which a pad pop (a CoreTiming event, landing wherever
++    // each JIT ended its block) cannot promise. HLE_XD::StateSampler says which WRITEs, and how
++    // they are named. Deliberately gated on nothing else: the link latches above read the GBA
++    // thread's link flag and tick gaps, which differ per machine. Read only; the netplay client
++    // sends it.
++    if (m_last_cmd == EBufferCommands::CMD_WRITE_GBA && Core::IsCPUThread() &&
++        NetPlay::IsNetPlayRunning())
+     {
+-      NetPlay::ReportXdStateSample(m_device_number, m_diag_wr_count,
+-                                   HLE_XD::ComputeXdDigest(m_system.GetMemory()));
++      const std::optional<u32> field =
++          HLE_XD::IsInstalled() ? std::optional<u32>(HLE_XD::GetFields()) : std::nullopt;
++      const std::optional<u32> tag =
++          s_state_sampler.OnWrite(m_device_number, m_diag_wr_count, field);
++      if (tag && m_system.GetMemory().Read_U32(0x80000000) == XD_DISC_ID_GXXE)
++      {
++        NetPlay::ReportXdStateSample(m_device_number, *tag, m_diag_wr_count,
++                                     HLE_XD::ComputeXdDigest(m_system.GetMemory()));
++      }
+     }
+ 
+     auto& si = m_system.GetSerialInterface();
+diff --git a/Source/Core/Core/NetPlayClient.cpp b/Source/Core/Core/NetPlayClient.cpp
+index edd955ce48..5949b67e76 100644
+--- a/Source/Core/Core/NetPlayClient.cpp
++++ b/Source/Core/Core/NetPlayClient.cpp
+@@ -196,10 +196,6 @@ u64 SteadyNowMs()
+ // State check, inputs part (TakeStateSampleDue): one report every 240 pops of the marker pad,
+ // about 2 s at XD's 120 polls a second.
+ constexpr u32 STATE_SAMPLE_POPS = 240;
+-// State check, XD part (ReportXdStateSample): one report every 256 GC->GBA WRITEs of each GBA
+-// port, about every 2-4 s of a battle (70-120 WRITEs a second per port) and a few a second during
+-// the one-off client upload.
+-[[maybe_unused]] constexpr u32 STATE_SAMPLE_WRITES = 256;
+ // At most this many local 'statesync' lines per game (hours of play).
+ [[maybe_unused]] constexpr u32 STATE_SAMPLE_MAX_LINES = 20000;
+ }  // namespace
+@@ -890,15 +886,17 @@ void NetPlayClient::OnStateMismatch(sf::Packet& packet)
+   const bool watcher_only = scope == 1;
+   const bool mine = watcher_only && m_local_player && spectator == m_local_player->pid;
+ #ifdef HAS_LIBMGBA
+-  // kind 0: tag is the marker pad's pop count; kind 1-4: the WRITE count of GBA port kind-1.
++  // kind 0: tag is the marker pad's pop count; kind 1-4: GBA port kind-1, see
++  // HLE_XD::StateSampler.
+   GBADetectLog::LogEvent(0, 0, "statesync",
+                          fmt::format("mismatch comp={} kind={} tag={} scope={} spectator={} "
+                                      "since={} wall={}",
+-                                     comp, kind, tag, watcher_only ? "spectator" : "players",
+-                                     spectator, since, WallClockHHMMSS()));
++                                     comp, kind, HLE_XD::StateTagName(tag),
++                                     watcher_only ? "spectator" : "players", spectator, since,
++                                     WallClockHHMMSS()));
+ #endif
+-  NOTICE_LOG_FMT(NETPLAY, "statesync mismatch comp={} kind={} tag={} scope={}", comp, kind, tag,
+-                 scope);
++  NOTICE_LOG_FMT(NETPLAY, "statesync mismatch comp={} kind={} tag={} scope={}", comp, kind,
++                 HLE_XD::StateTagName(tag), scope);
+ 
+   if (!watcher_only && !m_sd_warned)
+   {
+@@ -1334,14 +1332,14 @@ void NetPlayClient::OnStartGame(sf::Packet& packet)
+ #ifdef HAS_LIBMGBA
+   // Says whether this game is checked at all: a clean log from a room that was not checked must
+   // not read as "checked, no mismatch".
+-  GBADetectLog::LogEvent(0, 0, "statesync",
+-                         sd_marker >= 0 ?
+-                             fmt::format("on marker={} pops={} writes={}", sd_marker,
+-                                         STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES) :
+-                             fmt::format("off reason={}", m_selected_game.game_id != "GXXE01" ?
+-                                                              "not-xd" :
+-                                                              m_host_input_authority ? "hia" :
+-                                                                                       "no-pad"));
++  GBADetectLog::LogEvent(
++      0, 0, "statesync",
++      sd_marker >= 0 ?
++          fmt::format("on marker={} pops={} writes={} fields={}", sd_marker, STATE_SAMPLE_POPS,
++                      HLE_XD::StateSampler::WRITES, HLE_XD::StateSampler::FIELDS) :
++          fmt::format("off reason={}", m_selected_game.game_id != "GXXE01" ? "not-xd" :
++                                       m_host_input_authority              ? "hia" :
++                                                                             "no-pad"));
+ #endif
+   {
+     std::lock_guard lk(m_sd_time_mutex);
+@@ -3623,37 +3621,37 @@ void NetPlayClient::SendInputsSample(const StateSample& sample)
+ 
+ // called from ---CPU--- thread, under crit_netplay_client (NetPlay::ReportXdStateSample), at a
+ // GC->GBA WRITE of SI port `port`.
+-void NetPlayClient::SendXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& xd)
++void NetPlayClient::SendXdStateSample(int port, u32 tag, u32 write_count,
++                                      const HLE_XD::XdDigest& xd)
+ {
+   if (port < 0 || port > 3 || m_sd_marker_pad.load(std::memory_order_relaxed) < 0)
+     return;
+   const u8 kind = static_cast<u8>(1 + port);
+   const u32 xd_hash = HLE_XD::XdDigestHash(xd);
+   sf::Packet packet;
+-  packet << MessageID::StateDigest << kind << write_count << xd_hash << xd.seed << xd.crc_a
+-         << xd.crc_b << xd.crc_c;
++  packet << MessageID::StateDigest << kind << tag << xd_hash << xd.seed << xd.crc_a << xd.crc_b
++         << xd.crc_c;
+   SendAsync(std::move(packet));
+ 
+   const std::string wall = WallClockHHMMSS();
+   {
+     std::lock_guard lk(m_sd_time_mutex);
+-    m_sd_times[m_sd_time_next % m_sd_times.size()] = {(static_cast<u64>(kind) << 32) | write_count,
+-                                                      wall};
++    m_sd_times[m_sd_time_next % m_sd_times.size()] = {(static_cast<u64>(kind) << 32) | tag, wall};
+     ++m_sd_time_next;
+   }
+ #ifdef HAS_LIBMGBA
+-  // Same on every machine at the same wseq while the games agree (t= and wall= aside), and wseq
+-  // is the one the 'xd' lines carry: grep ' statesync xd ' and strip t= and wall=.
++  // Same on every machine at the same tag while the games agree (t=, wseq= and wall= aside). The
++  // 'xd' lines carry the same wseq and lf: grep ' statesync xd ' and strip t=, wseq= and wall=.
+   if (m_sd_lines < STATE_SAMPLE_MAX_LINES)
+   {
+     ++m_sd_lines;
+-    GBADetectLog::LogEvent(port, Core::System::GetInstance().GetCoreTiming().GetTicks(),
+-                           "statesync",
+-                           fmt::format("xd wseq={} hash={:08x} seed={:08x} jb={:08x} ctx={:08x} "
+-                                       "flags={:08x} crcA={:08x} crcB={:08x} crcC={:08x} wall={}",
+-                                       write_count, xd_hash, xd.seed, xd.jb, xd.ctx, xd.flags,
+-                                       xd.crc_a, xd.crc_b, xd.crc_c, wall),
+-                           false);  // never flush under crit_netplay_client
++    GBADetectLog::LogEvent(
++        port, Core::System::GetInstance().GetCoreTiming().GetTicks(), "statesync",
++        fmt::format("xd tag={} wseq={} hash={:08x} seed={:08x} jb={:08x} ctx={:08x} "
++                    "flags={:08x} crcA={:08x} crcB={:08x} crcC={:08x} wall={}",
++                    HLE_XD::StateTagName(tag), write_count, xd_hash, xd.seed, xd.jb, xd.ctx,
++                    xd.flags, xd.crc_a, xd.crc_b, xd.crc_c, wall),
++        false);  // never flush under crit_netplay_client
+   }
+ #endif
+ }
+@@ -4644,11 +4642,11 @@ void ReportXdMultiSides(u8 packed)
+     netplay_client->OnLocalMultiSides(packed);
+ }
+ 
+-void ReportXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& digest)
++void ReportXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& digest)
+ {
+   std::lock_guard lk(crit_netplay_client);
+   if (netplay_client && netplay_client->IsCurrentGameCore())
+-    netplay_client->SendXdStateSample(port, write_count, digest);
++    netplay_client->SendXdStateSample(port, tag, write_count, digest);
+ }
+ 
+ PadDetails GetPadDetails(int pad_num)
+diff --git a/Source/Core/Core/NetPlayClient.h b/Source/Core/Core/NetPlayClient.h
+index 8380c24f8b..abb3e970d2 100644
+--- a/Source/Core/Core/NetPlayClient.h
++++ b/Source/Core/Core/NetPlayClient.h
+@@ -284,8 +284,8 @@ public:
+   // STATE_SAMPLE_POPS pops of the first mapped pad, a hash of the pad entries this machine
+   // consumed since the last report (every pad, in pop order, as they travel on the wire), tagged
+   // with that pop count; pops only happen in the SI poll, in channel order, so the windows are
+-  // identical everywhere. XD state: HLE_XD::ComputeXdDigest read at every STATE_SAMPLE_WRITES-th
+-  // GC->GBA WRITE of a GBA port, tagged with that WRITE count. A pad pop is the same emulated
++  // identical everywhere. XD state: HLE_XD::ComputeXdDigest read at the
++  // GC->GBA WRITEs HLE_XD::StateSampler picks and tags. A pad pop is the same emulated
+   // tick on every machine but not the same instruction when the CPUs split JIT blocks
+   // differently, so XD's memory is read at the WRITE, an MMIO store in the game's own code (the
+   // point the 'xd' log lines have always matched at across x86 and ARM). Warn only: nothing here
+@@ -298,7 +298,7 @@ public:
+   // ---CPU--- thread, under crit_netplay_client.
+   std::optional<StateSample> TakeStateSampleDue();
+   void SendInputsSample(const StateSample& sample);
+-  void SendXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& xd);
++  void SendXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& xd);
+   // A GBA core of this game did not start on this machine (SI port 0-3). The emulation thread,
+   // under crit_netplay_client (NetPlay::ReportGbaStartFailure).
+   void OnLocalGbaStartFailed(int port);
+diff --git a/Source/Core/Core/NetPlayProto.h b/Source/Core/Core/NetPlayProto.h
+index 5ff848bc5a..7d97c3208b 100644
+--- a/Source/Core/Core/NetPlayProto.h
++++ b/Source/Core/Core/NetPlayProto.h
+@@ -46,7 +46,7 @@ namespace NetPlay
+ //   * HLE_XD.cpp: hooks, clock model, seeds, or what ComputeXdDigest / XdDigestHash cover
+ //   * the GBAs: the mGBA version, GBACore.cpp, SI_DeviceGBAEmu.cpp, SI_DeviceXDMultiPort.cpp,
+ //     the GBA clock
+-//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES
++//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, HLE_XD::StateSampler
+ //   * the team payload or party bundle formats, or the Battle Style / format codes XD runs
+ //   * the OnFrame patches in Data/Sys/GameSettings/GXXE01.ini
+ //   * the upstream Dolphin base
+@@ -414,10 +414,10 @@ bool IsCurrentGameCore();
+ // A GBA core of the current game failed to start on this machine (SI port 0-3): tell the room and
+ // stop the game. Takes crit_netplay_client, like IsCurrentGameCore.
+ void ReportGbaStartFailure(int port);
+-// State check, XD part: XD's battle state read at the write_count-th GC->GBA WRITE of SI port
+-// `port`, a fixed point in the game's own code on every machine. CPU thread, from the GBA device;
+-// takes crit_netplay_client, like IsCurrentGameCore.
+-void ReportXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& digest);
++// State check, XD part: XD's battle state read at a GC->GBA WRITE of SI port `port`, a fixed point
++// in the game's own code on every machine. tag: HLE_XD::StateSampler's. write_count: for the log.
++// CPU thread, from the GBA device; takes crit_netplay_client, like IsCurrentGameCore.
++void ReportXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& digest);
+ // A Multi battle started with these teams (XdNoticeKind::MultiSides packing). CPU thread, from the
+ // port-1 device of the machine that owns it; takes crit_netplay_client, like IsCurrentGameCore.
+ void ReportXdMultiSides(u8 packed);
+diff --git a/Source/Core/Core/NetPlayServer.cpp b/Source/Core/Core/NetPlayServer.cpp
+index 1864679843..e3f7c9a5dc 100644
+--- a/Source/Core/Core/NetPlayServer.cpp
++++ b/Source/Core/Core/NetPlayServer.cpp
+@@ -50,6 +50,7 @@
+ #include "Core/Core.h"
+ #include "Core/GeckoCode.h"
+ #include "Core/GeckoCodeConfig.h"
++#include "Core/HLE/HLE_XD.h"
+ #include "Core/HW/EXI/EXI.h"
+ #include "Core/HW/EXI/EXI_Device.h"
+ #ifdef HAS_LIBMGBA
+@@ -137,12 +138,22 @@ constexpr u64 XD_NOTICE_LEFT_REPEAT_MS = 20000;
+ // differ: a real split persists (the RNG seed never re-converges), a one-off does not. An inputs
+ // difference is announced at once: that hash only depends on the pad entries.
+ constexpr u32 STATE_XD_CONFIRM = 2;
++// The same when the reports of a window are from different fields: the machines pass XD's frames
++// out of phase. None of the 582 windows of two real battles had that, so a run of them is a split.
++// Longer, because late link traffic alone could move a single one.
++constexpr u32 STATE_XD_CONFIRM_FIELD = 4;
+ [[maybe_unused]] constexpr u32 STATE_TRANSIENT_MAX_LINES = 20;
+ 
+-// Which parts of two reports differ: 1 = the inputs consumed, 2 = XD's battle state.
++// Which parts of two reports differ: 1 = the inputs consumed, 2 = XD's battle state, which cannot
++// be the same when the reports are from different fields.
+ u8 StateReportDiff(const NetPlayServer::StateReport& a, const NetPlayServer::StateReport& b)
+ {
+-  return static_cast<u8>((a.inputs != b.inputs ? 1 : 0) | (a.xd != b.xd ? 2 : 0));
++  return static_cast<u8>((a.inputs != b.inputs ? 1 : 0) | (a.xd != b.xd || a.tag != b.tag ? 2 : 0));
++}
++
++u32 StateXdConfirm(bool same_field)
++{
++  return same_field ? STATE_XD_CONFIRM : STATE_XD_CONFIRM_FIELD;
+ }
+ 
+ // ceil(ping_ms / 16.667) in integer math: 1/16.667 == 3/50.
+@@ -804,6 +815,7 @@ unsigned int NetPlayServer::OnDisconnect(const Client& player)
+   m_xd_last_left_ms.erase(pid);
+   m_sd_spectators_warned.erase(pid);
+   m_sd_spec_streak.erase(pid);
++  m_sd_last_slot.erase(pid);
+   for (auto& pending : m_sd_pending)
+   {
+     for (auto& reports : std::views::values(pending))
+@@ -1913,11 +1925,12 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
+     // A report from the previous game still in flight is ignored, as PadData is.
+     if (!m_is_running || player.current_game != m_current_game || kind >= STATE_KINDS)
+       break;
++    report.tag = tag;
+     if (kind == 0)
+       report.inputs = value;
+     else
+       report.xd = value;
+-    OnStateDigest(player.pid, kind, tag, report);
++    OnStateDigest(player.pid, kind, report);
+   }
+   break;
+ 
+@@ -3804,7 +3817,7 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
+ // - Players disagree: the battle itself has split. Every machine logs 'statesync mismatch' and
+ //   shows one room chat line ("Out of sync since ..."), once per game. The game is not stopped.
+ //   An inputs difference is announced at once. An XD state difference is announced when
+-//   STATE_XD_CONFIRM judged tags of that port differ in a row; a single one is only logged here
++//   StateXdConfirm judged slots of that port differ in a row; a single one is only logged here
+ //   ('statesync xd-transient'), since a real split never closes again by itself.
+ // - Only a spectator disagrees with the players: the players' battle is fine; only that
+ //   spectator's copy went wrong (a spectator runs full cores of its own). Every machine logs it,
+@@ -3812,8 +3825,9 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
+ //   players are told.
+ // Comparing never stops: the host log keeps the first few differing tags with every value, so
+ // the order in which the parts diverged can be read afterwards.
+-void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateReport& report)
++void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, const StateReport& report)
+ {
++  const u32 slot = kind == 0 ? report.tag : HLE_XD::StateTagSlot(report.tag);
+   if (m_sd_game != m_current_game)
+   {
+     m_sd_game = m_current_game;
+@@ -3829,8 +3843,24 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+     m_sd_incomplete_logged = false;
+     m_sd_spectators_warned.clear();
+     m_sd_spec_streak.clear();
++    m_sd_last_slot.clear();
+   }
+ 
++  // Reports of one machine arrive in order, so a step back is XD's clock starting again after an
++  // in-game reset: what is kept for this port belongs to the time before it. Every machine's own
++  // step back does this once, which costs a few comparisons and mixes nothing.
++  u32& last_slot = m_sd_last_slot[pid][kind];
++  if (slot < last_slot)
++  {
++    m_sd_pending[kind].clear();
++    m_sd_agreed[kind].clear();
++    m_sd_judged[kind] = 0;
++    m_sd_xd_streak[kind] = 0;
++    for (auto& streaks : std::views::values(m_sd_spec_streak))
++      streaks[kind] = 0;
++  }
++  last_slot = slot;
++
+   std::vector<PlayerId> players;
+   for (const auto& [id, client] : m_players)
+   {
+@@ -3843,19 +3873,19 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+   auto& agreed = m_sd_agreed[kind];
+   if (!plays)
+   {
+-    if (const auto it = agreed.find(tag); it != agreed.end())
++    if (const auto it = agreed.find(slot); it != agreed.end())
+     {
+-      CheckSpectatorReport(pid, kind, tag, report, it->second);
++      CheckSpectatorReport(pid, kind, report, it->second);
+       return;
+     }
+     // Already judged without an agreed report to keep (the players differed there, or it aged
+     // out): nothing to compare with. Otherwise the players have not all reported it yet (a late
+     // player): wait with them.
+-    if (tag <= m_sd_judged[kind] && !pending.contains(tag))
++    if (slot <= m_sd_judged[kind] && !pending.contains(slot))
+       return;
+   }
+ 
+-  auto& reports = pending[tag];
++  auto& reports = pending[slot];
+   reports[pid] = report;
+ 
+   const bool complete = !players.empty() && std::ranges::all_of(players, [&reports](PlayerId id) {
+@@ -3863,16 +3893,17 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+   });
+   if (!complete)
+   {
+-    // Bounded: a tag a player never reports (the game ended under it) is dropped eventually.
++    // Bounded: a slot a player never reports (the game ended under it) is dropped eventually.
+     while (pending.size() > STATE_PENDING_MAX)
+     {
+       if (!m_sd_incomplete_logged)
+       {
+         m_sd_incomplete_logged = true;
+ #ifdef HAS_LIBMGBA
+-        GBADetectLog::LogPostSession(fmt::format("statesync incomplete kind={} tag={} reports={}",
+-                                                 kind, pending.begin()->first,
+-                                                 pending.begin()->second.size()));
++        GBADetectLog::LogPostSession(
++            fmt::format("statesync incomplete kind={} slot={} reports={}", kind,
++                        pending.begin()->first & ~HLE_XD::StateSampler::TAG_FIELD,
++                        pending.begin()->second.size()));
+ #endif
+       }
+       pending.erase(pending.begin());
+@@ -3880,15 +3911,20 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+     return;
+   }
+ 
+-  m_sd_judged[kind] = std::max(m_sd_judged[kind], tag);
++  m_sd_judged[kind] = std::max(m_sd_judged[kind], slot);
+   const StateReport& reference = reports.at(players.front());
++  const u32 tag = reference.tag;
+   u8 comps = 0;
++  bool same_field = true;
+   for (const PlayerId id : players)
++  {
+     comps |= StateReportDiff(reference, reports.at(id));
++    same_field = same_field && reports.at(id).tag == tag;
++  }
+ 
+   if (comps != 0)
+   {
+-    const bool confirmed = kind == 0 || ++m_sd_xd_streak[kind] >= STATE_XD_CONFIRM;
++    const bool confirmed = kind == 0 || ++m_sd_xd_streak[kind] >= StateXdConfirm(same_field);
+ #ifdef HAS_LIBMGBA
+     if (confirmed ? m_sd_detail_lines < STATE_DETAIL_MAX_LINES :
+                     m_sd_transient_lines < STATE_TRANSIENT_MAX_LINES)
+@@ -3897,13 +3933,14 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+       std::string values;
+       for (const auto& [id, r] : reports)
+       {
+-        values += fmt::format(" | pid={} in={:08x} xd={:08x} seed={:08x} crcA={:08x} crcB={:08x} "
+-                              "crcC={:08x}",
+-                              id, r.inputs, r.xd, r.seed, r.crc_a, r.crc_b, r.crc_c);
++        values += fmt::format(
++            " | pid={} at={} in={:08x} xd={:08x} seed={:08x} crcA={:08x} crcB={:08x} "
++            "crcC={:08x}",
++            id, HLE_XD::StateTagName(r.tag), r.inputs, r.xd, r.seed, r.crc_a, r.crc_b, r.crc_c);
+       }
+       GBADetectLog::LogPostSession(fmt::format("statesync {} kind={} tag={} comp={}{}",
+-                                               confirmed ? "mismatch-detail" : "xd-transient",
+-                                               kind, tag, comps, values));
++                                               confirmed ? "mismatch-detail" : "xd-transient", kind,
++                                               HLE_XD::StateTagName(tag), comps, values));
+     }
+ #endif
+     if (confirmed && !m_sd_players_warned)
+@@ -3915,20 +3952,20 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
+   else
+   {
+     m_sd_xd_streak[kind] = 0;
+-    agreed[tag] = reference;
++    agreed[slot] = reference;
+     while (agreed.size() > STATE_AGREED_MAX)
+       agreed.erase(agreed.begin());
+-    // Spectators that reported this tag before the last player did.
++    // Spectators that reported this slot before the last player did.
+     for (const auto& [id, r] : reports)
+     {
+       if (std::ranges::find(players, id) == players.end())
+-        CheckSpectatorReport(id, kind, tag, r, reference);
++        CheckSpectatorReport(id, kind, r, reference);
+     }
+   }
+-  pending.erase(tag);
++  pending.erase(slot);
+ }
+ 
+-void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const StateReport& report,
++void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, const StateReport& report,
+                                          const StateReport& agreed)
+ {
+   const u8 comps = StateReportDiff(agreed, report);
+@@ -3939,18 +3976,19 @@ void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const S
+     return;
+   }
+   // The same confirmation as the players' XD state.
+-  if (kind != 0 && ++streak < STATE_XD_CONFIRM)
++  if (kind != 0 && ++streak < StateXdConfirm(report.tag == agreed.tag))
+     return;
+   if (m_sd_spectators_warned.contains(pid))
+     return;
+   m_sd_spectators_warned.insert(pid);
+ #ifdef HAS_LIBMGBA
+-  GBADetectLog::LogPostSession(fmt::format(
+-      "statesync mismatch-detail kind={} tag={} comp={} spectator={} in={:08x}/{:08x} "
+-      "xd={:08x}/{:08x}",
+-      kind, tag, comps, pid, report.inputs, agreed.inputs, report.xd, agreed.xd));
++  GBADetectLog::LogPostSession(
++      fmt::format("statesync mismatch-detail kind={} tag={} comp={} spectator={} in={:08x}/{:08x} "
++                  "xd={:08x}/{:08x}",
++                  kind, HLE_XD::StateTagName(report.tag), comps, pid, report.inputs, agreed.inputs,
++                  report.xd, agreed.xd));
+ #endif
+-  SendStateMismatch(kind, tag, 1, pid, comps);
++  SendStateMismatch(kind, report.tag, 1, pid, comps);
+ }
+ 
+ void NetPlayServer::SendStateMismatch(u8 kind, u32 tag, u8 scope, PlayerId spectator, u8 comps)
+diff --git a/Source/Core/Core/NetPlayServer.h b/Source/Core/Core/NetPlayServer.h
+index 478c8b74a7..b75521968b 100644
+--- a/Source/Core/Core/NetPlayServer.h
++++ b/Source/Core/Core/NetPlayServer.h
+@@ -225,6 +225,7 @@ public:
+   // One machine's XD Netplay state check report for one tag (MessageID::StateDigest).
+   struct StateReport
+   {
++    u32 tag = 0;
+     u32 inputs = 0;
+     u32 xd = 0;
+     u32 seed = 0;
+@@ -351,8 +352,8 @@ private:
+   void UpdateAutoPadBuffer();
+ 
+   // XD Netplay state check and room notices (v1.7.5). ---NETPLAY--- thread only.
+-  void OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateReport& report);
+-  void CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const StateReport& report,
++  void OnStateDigest(PlayerId pid, u8 kind, const StateReport& report);
++  void CheckSpectatorReport(PlayerId pid, u8 kind, const StateReport& report,
+                             const StateReport& agreed);
+   void SendStateMismatch(u8 kind, u32 tag, u8 scope, PlayerId spectator, u8 comps);
+   // The automatic buffer's view of the players' PadHealth reports since the last 1 Hz tick.
+@@ -430,15 +431,19 @@ private:
+ 
+   // XD Netplay state check (OnStateDigest), all ---NETPLAY--- thread, indexed by report kind
+   // (0 inputs, 1-4 XD state at GBA port kind-1). m_sd_game is the game the rest belongs to.
+-  // m_sd_pending: reports per tag still waiting for a player's. m_sd_agreed: the players' common
+-  // report per tag, kept a while for spectators, who report later. m_sd_xd_streak: consecutive
+-  // judged XD tags that differed; one alone is logged, two in a row are announced.
++  // Reports are kept by HLE_XD::StateTagSlot of their tag (inputs: the tag itself).
++  // m_sd_pending: reports per slot still waiting for a player's. m_sd_agreed: the players' common
++  // report per slot, kept a while for spectators, who report later. m_sd_xd_streak: consecutive
++  // judged XD slots that differed; one alone is logged, a run is announced (StateXdConfirm).
++  // m_sd_last_slot: each machine's newest slot; a step back means XD was reset and its clock
++  // started again.
+   static constexpr size_t STATE_KINDS = 5;
+   u32 m_sd_game = 0;
+   std::array<std::map<u32, std::map<PlayerId, StateReport>>, STATE_KINDS> m_sd_pending;
+   std::array<std::map<u32, StateReport>, STATE_KINDS> m_sd_agreed;
+-  std::array<u32, STATE_KINDS> m_sd_judged{};  // the newest tag the players were compared for
++  std::array<u32, STATE_KINDS> m_sd_judged{};  // the newest slot the players were compared for
+   std::array<u32, STATE_KINDS> m_sd_xd_streak{};
++  std::map<PlayerId, std::array<u32, STATE_KINDS>> m_sd_last_slot;
+   bool m_sd_players_warned = false;
+   u32 m_sd_detail_lines = 0;
+   u32 m_sd_transient_lines = 0;
+diff --git a/Source/UnitTests/Core/NetPlayCompatTest.cpp b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+index 072b621928..3b37282221 100644
+--- a/Source/UnitTests/Core/NetPlayCompatTest.cpp
++++ b/Source/UnitTests/Core/NetPlayCompatTest.cpp
+@@ -14,6 +14,7 @@
+ #include <ctime>
+ #include <filesystem>
+ #include <functional>
++#include <future>
+ #include <map>
+ #include <memory>
+ #include <mutex>
+@@ -456,6 +457,69 @@ TEST(NetPlayCompat, Hashes)
+ 
+ // -- rules -------------------------------------------------------------------
+ 
++// One port of one machine: `writes` WRITEs in every field of [from, to).
++std::vector<u32> SampledTags(HLE_XD::StateSampler& sampler, int port, u32& count, u32 from, u32 to,
++                             u32 writes, bool clock = true)
++{
++  std::vector<u32> tags;
++  for (u32 field = from; field < to; ++field)
++  {
++    for (u32 i = 0; i < writes; ++i)
++    {
++      const auto tag =
++          sampler.OnWrite(port, ++count, clock ? std::optional<u32>(field) : std::nullopt);
++      if (tag)
++        tags.push_back(*tag);
++    }
++  }
++  return tags;
++}
++
++TEST(NetPlayStateSampler, CountsWritesWithoutTheClock)
++{
++  HLE_XD::StateSampler sampler;
++  u32 count = 0;
++  EXPECT_EQ(SampledTags(sampler, 1, count, 0, 300, 2, false), (std::vector<u32>{256, 512}));
++  // A burst is sampled too: the same core makes the same WRITEs.
++  EXPECT_EQ(SampledTags(sampler, 1, count, 300, 310, 30, false), (std::vector<u32>{768}));
++  EXPECT_FALSE(sampler.OnWrite(1, 0, std::nullopt));
++  EXPECT_FALSE(sampler.OnWrite(-1, 256, std::nullopt));
++  EXPECT_FALSE(sampler.OnWrite(4, 256, std::nullopt));
++}
++
++TEST(NetPlayStateSampler, ExtraWritesKeepTheTags)
++{
++  // The first Thor and Wii U battle: the same game, one machine 1 to 4 WRITEs ahead.
++  HLE_XD::StateSampler a, b;
++  u32 count_a = 1000, count_b = 1004;
++  const auto tags = SampledTags(a, 1, count_a, 1000, 2000, 2);
++  EXPECT_EQ(tags, SampledTags(b, 1, count_b, 1000, 2000, 2));
++  ASSERT_EQ(tags.size(), 9u);  // windows 7 to 15
++  EXPECT_EQ(tags[0], HLE_XD::StateSampler::TAG_FIELD | 1000);
++  EXPECT_EQ(tags[1], HLE_XD::StateSampler::TAG_FIELD | 1024);
++  EXPECT_EQ(HLE_XD::StateTagName(tags[1]), "lf1024");
++  EXPECT_EQ(HLE_XD::StateTagName(35072), "35072");
++  EXPECT_EQ(HLE_XD::StateTagSlot(35072), 35072u);
++  EXPECT_EQ(HLE_XD::StateTagSlot(tags[1]), HLE_XD::StateTagSlot(tags[1] + 1));
++  EXPECT_NE(HLE_XD::StateTagSlot(tags[1]), HLE_XD::StateTagSlot(tags[1] + 128));
++}
++
++TEST(NetPlayStateSampler, LeavesOutHandshakeAndBursts)
++{
++  HLE_XD::StateSampler sampler;
++  u32 count_1 = 0, count_2 = 1000;
++  // The handshake, then an upload of 30 WRITEs a field that ends at field 1000.
++  EXPECT_TRUE(SampledTags(sampler, 1, count_1, 100, 110, 20).empty());
++  EXPECT_TRUE(SampledTags(sampler, 1, count_1, 110, 1000, 30).empty());
++  // The other port waits with it. Window 8 (1024) opens 25 fields after the burst and is given up.
++  EXPECT_EQ(SampledTags(sampler, 2, count_2, 1000, 1200, 2),
++            (std::vector<u32>{HLE_XD::StateSampler::TAG_FIELD | 1152}));
++  // A new game starts the clock at 0 again.
++  EXPECT_EQ(SampledTags(sampler, 2, count_2, 0, 200, 2),
++            (std::vector<u32>{HLE_XD::StateSampler::TAG_FIELD | 0,
++                              HLE_XD::StateSampler::TAG_FIELD | 128}));
++}
++
+ TEST(NetPlayCompat, HostCoreThisBuildDoesNotHave)
+ {
+   using PowerPC::CPUCore;
+@@ -737,6 +801,12 @@ protected:
+     // Join() returns before the host finishes its side.
+     EXPECT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+     EXPECT_TRUE(m_server->RequestStartGame());
++    return AwaitStart(guest, crc_error, info);
++  }
++
++  static std::optional<NetPlay::NetSettings> AwaitStart(RawGuest& guest, u32 crc_error,
++                                                        NetPlay::StartGameInfo* info)
++  {
+     std::optional<NetPlay::NetSettings> out;
+     guest.WaitFor([&](sf::Packet& packet) {
+       NetPlay::MessageID id;
+@@ -807,6 +877,126 @@ TEST_F(NetPlayRoom, TwoRealClientsStart)
+   EXPECT_EQ(0, m_ui.aborted);
+ }
+ 
++// The host's state check, with reports two players could have sent. The host itself watches.
++class NetPlayStateCheck : public NetPlayRoom
++{
++protected:
++  static constexpr u32 FIELD = HLE_XD::StateSampler::TAG_FIELD;
++  static constexpr u32 WINDOW = HLE_XD::StateSampler::FIELDS;
++
++  void Start()
++  {
++    m_a = std::make_unique<RawGuest>(m_server->GetPort());
++    ASSERT_EQ(NetPlay::ConnectionError::NoError, m_a->Join(Hello("arm64")));
++    ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
++    m_b = std::make_unique<RawGuest>(m_server->GetPort());
++    ASSERT_EQ(NetPlay::ConnectionError::NoError, m_b->Join(Hello("ppc")));
++    ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 3; }));
++    m_server->SetPadMapping({2, 3, 0, 0});
++    ASSERT_TRUE(m_server->RequestStartGame());
++    NetPlay::StartGameInfo info_a, info_b;
++    auto other = std::async(std::launch::async, [&] { return AwaitStart(*m_b, 0, &info_b); });
++    ASSERT_TRUE(AwaitStart(*m_a, 0, &info_a));
++    ASSERT_TRUE(other.get());
++    for (auto& [guest, info] : {std::pair{&m_a, &info_a}, std::pair{&m_b, &info_b}})
++    {
++      sf::Packet packet;
++      packet << NetPlay::MessageID::StartGame << info->current_game;
++      (*guest)->Send(packet);
++    }
++  }
++  static void Report(RawGuest& guest, u32 tag, u32 state)
++  {
++    sf::Packet packet;
++    packet << NetPlay::MessageID::StateDigest << u8{2} << tag << state << u32{0} << u32{0} << u32{0}
++           << u32{0};
++    guest.Send(packet);
++  }
++  // Each player's reports come in order, but the two players' do not: wait for the server to have
++  // read everything, by a chat line of each.
++  bool Warned()
++  {
++    ++m_round;
++    for (auto& [guest, name] : {std::pair{&m_a, "a"}, std::pair{&m_b, "b"}})
++    {
++      sf::Packet packet;
++      packet << NetPlay::MessageID::ChatMessage << fmt::format("done {}{};", name, m_round);
++      (*guest)->Send(packet);
++    }
++    EXPECT_TRUE(Eventually([&] {
++      const std::string chat = m_ui.Chat();
++      return chat.contains(fmt::format("done a{};", m_round)) &&
++             chat.contains(fmt::format("done b{};", m_round));
++    })) << m_ui.Chat();
++    return m_ui.Chat().contains("Out of sync since");
++  }
++
++  std::unique_ptr<RawGuest> m_a, m_b;
++  int m_round = 0;
++};
++
++TEST_F(NetPlayStateCheck, InStepIsQuiet)
++{
++  ASSERT_NO_FATAL_FAILURE(Start());
++  for (u32 w = 10; w < 40; ++w)
++  {
++    // Every third window only one of them reports, and one report in ten is off.
++    Report(*m_a, FIELD | (w * WINDOW), w);
++    if (w % 3 != 0)
++      Report(*m_b, FIELD | (w * WINDOW), w % 10 == 0 ? 999 : w);
++  }
++  EXPECT_FALSE(Warned());
++}
++
++TEST_F(NetPlayStateCheck, TwoDifferentStatesInARow)
++{
++  ASSERT_NO_FATAL_FAILURE(Start());
++  Report(*m_a, FIELD | (10 * WINDOW), 1);
++  Report(*m_b, FIELD | (10 * WINDOW), 2);
++  EXPECT_FALSE(Warned());
++  Report(*m_a, FIELD | (11 * WINDOW), 1);
++  Report(*m_b, FIELD | (11 * WINDOW), 2);
++  EXPECT_TRUE(Warned());
++}
++
++// A split can leave the games one field apart for good; then no two reports are from one field.
++TEST_F(NetPlayStateCheck, OneFieldApart)
++{
++  ASSERT_NO_FATAL_FAILURE(Start());
++  for (u32 w = 10; w < 13; ++w)
++  {
++    Report(*m_a, FIELD | (w * WINDOW), w);
++    Report(*m_b, FIELD | (w * WINDOW + 1), w + 100);
++  }
++  EXPECT_FALSE(Warned());
++  Report(*m_a, FIELD | (13 * WINDOW), 13);
++  Report(*m_b, FIELD | (13 * WINDOW + 1), 113);
++  EXPECT_TRUE(Warned());
++}
++
++// An in-game reset starts XD's clock again: the same tags, another battle.
++TEST_F(NetPlayStateCheck, ResetStartsOver)
++{
++  ASSERT_NO_FATAL_FAILURE(Start());
++  for (u32 w = 10; w < 20; ++w)
++    Report(*m_a, FIELD | (w * WINDOW), w);  // b reports none of these
++  EXPECT_FALSE(Warned());
++  // After the reset b is ahead: it must not meet what a said about windows 10 to 19 before it.
++  for (u32 w = 5; w < 10; ++w)
++    Report(*m_a, FIELD | (w * WINDOW), w + 500);
++  EXPECT_FALSE(Warned());
++  for (u32 w = 5; w < 20; ++w)
++    Report(*m_b, FIELD | (w * WINDOW), w + 500);
++  EXPECT_FALSE(Warned());
++  // Still checked afterwards.
++  for (u32 w = 20; w < 22; ++w)
++  {
++    Report(*m_a, FIELD | (w * WINDOW), 1);
++    Report(*m_b, FIELD | (w * WINDOW), 2);
++  }
++  EXPECT_TRUE(Warned());
++}
++
+ TEST_F(NetPlayRoom, ClosingTellsTheGuests)
+ {
+   TestUI guest_ui;
+-- 
+2.39.5 (Apple Git-154)
+
