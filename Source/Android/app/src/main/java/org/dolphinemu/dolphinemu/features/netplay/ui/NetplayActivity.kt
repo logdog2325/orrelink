@@ -5,6 +5,7 @@ package org.dolphinemu.dolphinemu.features.netplay.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -39,6 +40,9 @@ class NetplayActivity : AppCompatActivity(), ThemeProvider {
             finish()
             return
         }
+
+        // Asleep, the device drops out of the room, and a start that lands then never opens the game.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val viewModel = ViewModelProvider(this, NetplayViewModel.Factory(session, NetworkHelper))[NetplayViewModel::class.java]
 
