@@ -49,6 +49,26 @@ void SetWatched(std::optional<Watched> watched);
 // battle_<stamp>_<n>_options.txt next to its record. Only while a battle is watched.
 void AddOptions(const std::string& text);
 
+// The score of a watched battle, for a screen next to the game's.
+struct ScoreMember
+{
+  u16 species = 0;
+  std::string name;
+  int hp = 0;
+  int max_hp = 0;
+  std::string status;  // "psn", "tox", "par", "brn", "frz", "slp" or none
+  bool out = false;    // on the field
+};
+struct ScoreSide
+{
+  int left = 0;  // that have not fainted
+  // In the team's order; only those brought to the battle, once that is known.
+  std::vector<ScoreMember> members;
+};
+// Both sides of the battle that runs, or of the last one until the next starts. nullopt before the
+// first, and when no battle is watched. Any thread.
+std::optional<std::array<ScoreSide, 2>> GetScore();
+
 void OnField(Core::System& system);
 // A word XD writes to the GBA on SI channel `device`. At each choice XD sends that GBA a block
 // listing its side's Pokemon in battle, which says which of the six were brought.

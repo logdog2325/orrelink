@@ -127,6 +127,9 @@ struct Battle
   int acting = -1;
   bool crit_shown = false;
   bool result_shown = false;
+  // For GetScore(): each team as last seen, and which of it the four positions hold.
+  std::array<std::vector<ScoreMember>, 2> score;
+  std::array<int, 4> score_member{-1, -1, -1, -1};
 };
 
 std::optional<Battle> s_battle;
@@ -139,6 +142,7 @@ bool s_singles = false;
 // Guarded by s_teams_mutex too.
 std::optional<Watched> s_watched;
 std::string s_options;
+std::optional<std::array<ScoreSide, 2>> s_score;
 std::array<std::optional<std::vector<u8>>, 4> s_link_block;
 std::string s_session_stamp;
 int s_battle_count = 0;
@@ -575,6 +579,63 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
   }
 }
 
+std::array<u16, 4> Sorted(std::array<u16, 4> moves)
+{
+  std::ranges::sort(moves);
+  return moves;
+}
+
+// Brings GetScore()'s answer up to date. Call with s_teams_mutex held.
+void UpdateScore(Battle& battle)
+{
+  for (int i = 0; i < 4; ++i)
+  {
+    const SlotState& state = battle.slots[i];
+    if (state.pokemon == 0)
+      continue;
+    std::vector<ScoreMember>& team = battle.score[i / 2];
+    // A transformed Pokemon has another species, but is still the one that came in.
+    if (const int index = MemberIndex(battle, i); index >= 0)
+      battle.score_member[i] = index;
+    const int index = battle.score_member[i];
+    if (index < 0 || index >= static_cast<int>(team.size()))
+      continue;
+    const char* const status = StatusId(state.status);
+    team[index].hp = state.hp;
+    team[index].max_hp = std::max(team[index].max_hp, state.hp);
+    team[index].status = status && state.hp > 0 ? status : "";
+  }
+
+  std::array<ScoreSide, 2> score;
+  for (size_t side = 0; side < 2; ++side)
+  {
+    const std::vector<std::array<u16, 4>>& brought = s_brought[side];
+    const auto was_brought = [&](size_t index) {
+      return std::ranges::any_of(brought, [&](const std::array<u16, 4>& moves) {
+        return Sorted(moves) == Sorted(battle.teams[side][index].moves);
+      });
+    };
+    size_t found = 0;
+    for (size_t i = 0; i < battle.score[side].size(); ++i)
+      found += was_brought(i);
+    // All of them, should the two lists not fit together.
+    const bool known = !brought.empty() && found == brought.size();
+    for (size_t i = 0; i < battle.score[side].size(); ++i)
+    {
+      if (known && !was_brought(i))
+        continue;
+      ScoreMember& member = score[side].members.emplace_back(battle.score[side][i]);
+      for (size_t slot = side * 2; slot < side * 2 + 2; ++slot)
+      {
+        member.out = member.out || (battle.slots[slot].pokemon != 0 && member.hp > 0 &&
+                                    battle.score_member[slot] == static_cast<int>(i));
+      }
+      score[side].left += member.hp > 0;
+    }
+  }
+  s_score = std::move(score);
+}
+
 std::string Stamp()
 {
   const std::time_t now = std::time(nullptr);
@@ -788,6 +849,13 @@ void SetWatched(std::optional<Watched> watched)
   std::lock_guard lock(s_teams_mutex);
   s_watched = std::move(watched);
   s_options.clear();
+  s_score.reset();
+}
+
+std::optional<std::array<ScoreSide, 2>> GetScore()
+{
+  std::lock_guard lock(s_teams_mutex);
+  return s_score;
 }
 
 void AddOptions(const std::string& text)
@@ -830,6 +898,14 @@ void OnField(Core::System& system)
       std::lock_guard lock(s_teams_mutex);
       s_battle->teams = s_teams;
     }
+    for (size_t side = 0; side < 2; ++side)
+    {
+      for (const TeamMember& member : s_battle->teams[side])
+      {
+        s_battle->score[side].push_back(
+            {member.species, member.name, member.max_hp, member.max_hp, "", false});
+      }
+    }
     for (int i = 0; i < 4; ++i)
     {
       s_battle->slots[i] = ReadSlot(mem, i);
@@ -839,15 +915,18 @@ void OnField(Core::System& system)
   }
   Step(mem, *s_battle);
 
-  // The game may never get to end a watched battle, as when the system stops the app.
-  if (s_battle->turn == s_battle->saved_turn)
-    return;
-  s_battle->saved_turn = s_battle->turn;
   bool watched = false;
   {
     std::lock_guard lock(s_teams_mutex);
     watched = s_watched.has_value();
+    if (watched)
+      UpdateScore(*s_battle);
   }
+
+  // The game may never get to end a watched battle, as when the system stops the app.
+  if (s_battle->turn == s_battle->saved_turn)
+    return;
+  s_battle->saved_turn = s_battle->turn;
   if (watched)
     WriteBattle(*s_battle, Stage::Running, &s_battle->file);
 }

@@ -117,6 +117,27 @@ object BattleStyleBridge {
 
     private external fun nativeWatchedTeams(): Array<String>
 
+    /** A Pokémon on the score of a watched battle; [status] is "par" and the like, or empty. */
+    data class ScoreMon(
+        val species: Int,
+        val name: String,
+        val hp: Int,
+        val maxHp: Int,
+        val status: String,
+        val out: Boolean
+    )
+
+    /** Both sides of the watched battle as it stands, or null before it starts. */
+    fun watchScore(): Pair<List<ScoreMon>, List<ScoreMon>>? {
+        val sides = nativeWatchScore().toList().chunked(7).filter { it.size == 7 }
+            .groupBy({ it[0] }) {
+                ScoreMon(it[1].toInt(), it[2], it[3].toInt(), it[4].toInt(), it[5], it[6] == "1")
+            }
+        return (sides["0"] ?: return null) to (sides["1"] ?: return null)
+    }
+
+    private external fun nativeWatchScore(): Array<String>
+
     /** Whether the bot plays in this process: a practice or watched battle. */
     fun isBotBattle(): Boolean = nativeIsBotBattle()
 

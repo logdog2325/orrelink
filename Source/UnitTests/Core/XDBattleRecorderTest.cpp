@@ -223,6 +223,75 @@ TEST_F(XDBattleRecorderTest, SavesAWatchedBattleAsItGoes)
 }
 
 // Any other battle is written once, at its end.
+TEST_F(XDBattleRecorderTest, KeepsTheScoreOfAWatchedBattle)
+{
+  // Species, names and moves as Mon() and Brought() make them: three a side, two of them brought.
+  const auto team = [](char first) {
+    std::vector<XDBattleRecorder::TeamMember> out;
+    for (int i = 0; i < 3; ++i)
+    {
+      const char name = static_cast<char>(first + (i < 2 ? i : 10));
+      out.push_back({static_cast<u16>(1 + name - 'A'),
+                     50,
+                     120,
+                     0,
+                     {static_cast<u16>(i + 1), 2, 0, 0},
+                     std::string(1, name)});
+    }
+    return out;
+  };
+  XDBattleRecorder::SetTeams(team('A'), team('C'));
+  Watch();
+  EXPECT_FALSE(XDBattleRecorder::GetScore());
+  Start();
+  auto score = XDBattleRecorder::GetScore();
+  ASSERT_TRUE(score);
+  EXPECT_EQ((*score)[0].members.size(), 3u);
+  EXPECT_EQ((*score)[0].left, 3);
+
+  Brought(1, 2);
+  Brought(2, 2);
+  m_system.GetMemory().Write_U8(5, (Data(1) + 0x16) & 0x01FFFFFF);
+  Hp(1, 40);
+  Hp(2, 0);
+  score = XDBattleRecorder::GetScore();
+  ASSERT_TRUE(score);
+  const auto& [near, far] = *score;
+  ASSERT_EQ(near.members.size(), 2u);
+  ASSERT_EQ(far.members.size(), 2u);
+  EXPECT_EQ(near.left, 2);
+  EXPECT_EQ(far.left, 1);
+  EXPECT_EQ(near.members[1].name, "B");
+  EXPECT_EQ(near.members[1].hp, 40);
+  EXPECT_EQ(near.members[1].max_hp, 120);
+  EXPECT_EQ(near.members[1].status, "par");
+  EXPECT_TRUE(near.members[1].out);
+  EXPECT_EQ(far.members[0].hp, 0);
+  EXPECT_FALSE(far.members[0].out);
+
+  // A transformed Pokemon stays itself.
+  Put16(Data(3), 200);
+  Hp(3, 70);
+  score = XDBattleRecorder::GetScore();
+  EXPECT_EQ((*score)[1].members[1].name, "D");
+  EXPECT_EQ((*score)[1].members[1].hp, 70);
+
+  // The last score stays on show after the battle, and goes with the watching.
+  Put16(PHASE, 0);
+  Field();
+  EXPECT_TRUE(XDBattleRecorder::GetScore());
+  XDBattleRecorder::SetWatched(std::nullopt);
+  EXPECT_FALSE(XDBattleRecorder::GetScore());
+  XDBattleRecorder::ClearTeams();
+}
+
+TEST_F(XDBattleRecorderTest, NoScoreForOtherBattles)
+{
+  Start();
+  Hp(0, 50);
+  EXPECT_FALSE(XDBattleRecorder::GetScore());
+}
+
 TEST_F(XDBattleRecorderTest, WritesOtherBattlesAtTheEnd)
 {
   Start();

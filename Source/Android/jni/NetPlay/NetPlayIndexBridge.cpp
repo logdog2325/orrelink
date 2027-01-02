@@ -54,6 +54,7 @@
 #include "Core/HW/GBADetectLog.h"
 #endif
 #include "Core/HW/SI/SI_Device.h"
+#include "Core/HW/XDBattleRecorder.h"
 #include "Core/NetPlayProto.h"
 #include "Core/System.h"
 #include "UICommon/NetPlayIndex.h"
@@ -539,6 +540,28 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatche
                                                                                        jobject)
 {
   return SpanToJStringArray(env, XDNetplay::WatchBattle::TeamNames());
+}
+
+// Flat, for each Pokemon: side, species, name, HP, highest HP, status, "1" if on the field. Empty
+// before the battle.
+JNIEXPORT jobjectArray JNICALL
+Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatchScore(JNIEnv* env,
+                                                                                     jobject)
+{
+  std::vector<std::string> flat;
+  if (const auto score = XDBattleRecorder::GetScore())
+  {
+    for (size_t side = 0; side < score->size(); ++side)
+    {
+      for (const XDBattleRecorder::ScoreMember& member : (*score)[side].members)
+      {
+        flat.insert(flat.end(), {std::to_string(side), std::to_string(member.species), member.name,
+                                 std::to_string(member.hp), std::to_string(member.max_hp),
+                                 member.status, member.out ? "1" : "0"});
+      }
+    }
+  }
+  return SpanToJStringArray(env, flat);
 }
 
 JNIEXPORT jboolean JNICALL

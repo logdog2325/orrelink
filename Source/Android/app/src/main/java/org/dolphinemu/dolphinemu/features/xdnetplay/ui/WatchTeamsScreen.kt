@@ -9,23 +9,33 @@ import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.delay
 import org.dolphinemu.dolphinemu.features.dualscreen.ExternalDisplayManager
 import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
 import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
@@ -45,7 +56,7 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
 
 /**
  * Both teams of "Watch a battle" side by side, for the second screen: while they are chosen and
- * during the battle. A random team shows once the battle has picked it.
+ * until the battle starts. A random team shows once the battle has picked it.
  */
 @Composable
 private fun WatchTeamsScreen(setup: WatchSetup, formatId: Int) {
@@ -117,6 +128,122 @@ private fun WatchedTeam(
     }
 }
 
+/** The score of the watched battle; both teams until it starts. */
+@Composable
+private fun WatchScoreScreen(setup: WatchSetup, formatId: Int) {
+    val score by produceState(BattleStyleBridge.watchScore()) {
+        while (true) {
+            delay(200)
+            value = BattleStyleBridge.watchScore()
+        }
+    }
+    val (near, far) = score ?: return WatchTeamsScreen(setup, formatId)
+    OrreTheme {
+        SeaBackground {
+            Column(Modifier.fillMaxSize().padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScoreTrainer("CHOBOT", setup.model1, Modifier.weight(1f))
+                    Text(
+                        text = "${near.count { it.hp > 0 }} - ${far.count { it.hp > 0 }}",
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    ScoreTrainer("CHOBOT2", setup.model2, Modifier.weight(1f), atEnd = true)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    // Rows of one height on both sides, whatever each side brought.
+                    val rows = maxOf(near.size, far.size)
+                    for (side in listOf(near, far)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) {
+                            side.forEach { ScoreRow(it, Modifier.weight(1f)) }
+                            repeat(rows - side.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreTrainer(
+    name: String,
+    modelId: Int,
+    modifier: Modifier,
+    atEnd: Boolean = false
+) {
+    val face = @Composable {
+        TeamsBridge.trainerFace(modelId)?.let {
+            Image(it, contentDescription = null, modifier = Modifier.size(80.dp, 60.dp))
+        }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement =
+            Arrangement.spacedBy(8.dp, if (atEnd) Alignment.End else Alignment.Start),
+        modifier = modifier
+    ) {
+        if (!atEnd) face()
+        Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (atEnd) face()
+    }
+}
+
+@Composable
+private fun ScoreRow(mon: BattleStyleBridge.ScoreMon, modifier: Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    val fainted = mon.hp <= 0
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(if (fainted) 0.4f else 1f)
+            .background(if (mon.out) XDColors.RowSelected else XDColors.Row, shape)
+            .border(1.dp, if (mon.out) Color(0xFFCFC6FF) else Color.Transparent, shape)
+            .padding(horizontal = 8.dp)
+    ) {
+        MonSprite(mon.species, 48.dp)
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                mon.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val share = if (mon.maxHp > 0) (mon.hp.toFloat() / mon.maxHp).coerceIn(0f, 1f) else 0f
+            val color = when {
+                share > 0.5f -> XDColors.Good
+                share > 0.2f -> Color(0xFFF2B33D)
+                else -> XDColors.Bad
+            }
+            Box(
+                Modifier
+                    .padding(vertical = 3.dp)
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .background(Color(0x80000000), CircleShape)
+            ) {
+                Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(color, CircleShape))
+            }
+            Row {
+                Text(
+                    text = if (fainted) "Fainted" else "${mon.hp}/${mon.maxHp}",
+                    color = XDColors.TextDim,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(mon.status.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 /** The view of a window of its own, which has none of the activity's owners that Compose needs. */
 private fun Presentation.composeView(
     activity: ComponentActivity,
@@ -129,8 +256,8 @@ private fun Presentation.composeView(
     return ComposeView(context).apply { setContent(content) }
 }
 
-/** The teams of the running watched battle, or null when there is none. */
-fun Presentation.watchedTeamsView(activity: ComponentActivity): View? {
+/** The score of the running watched battle, or null when there is none. */
+fun Presentation.watchScoreView(activity: ComponentActivity): View? {
     val teams = BattleStyleBridge.watchedTeams() ?: return null
     val setup = WatchSetup(
         team1 = teams.first,
@@ -139,7 +266,7 @@ fun Presentation.watchedTeamsView(activity: ComponentActivity): View? {
         model2 = IntSetting.MAIN_XD_WATCH_MODEL_2.int
     )
     val formatId = IntSetting.MAIN_XD_FORMAT.int
-    return composeView(activity) { WatchTeamsScreen(setup, formatId) }
+    return composeView(activity) { WatchScoreScreen(setup, formatId) }
 }
 
 private class WatchTeamsPresentation(

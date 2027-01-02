@@ -98,7 +98,7 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
         // Both GBAs are the bots' there, and neither has a picture. The teams are known before the
         // game's metadata is, and nothing refreshes this later on.
         if (BattleStyleBridge.watchedTeams() != null) {
-            return DualScreenPresentation.Mode.WATCHED_TEAMS
+            return DualScreenPresentation.Mode.WATCH_SCORE
         }
 
         if (!NativeLibrary.IsGameMetadataValid()) {
