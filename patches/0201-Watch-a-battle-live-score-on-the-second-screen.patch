@@ -1,0 +1,590 @@
+From 9ec3683fca8154ad4a0ef64d0788e0e0db7830ae Mon Sep 17 00:00:00 2001
+From: logdog2325 <226450061+logdog2325@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:06:20 -0800
+Subject: [PATCH] Watch a battle: a live score on Android's second screen
+
+Both sides with the HP, status and number left of every Pokemon brought, in
+place of the two teams once the battle has started. The battle recorder keeps
+the score; nothing is written to the game.
+---
+ .../dualscreen/DualScreenPresentation.kt      |   8 +-
+ .../dualscreen/ExternalDisplayManager.kt      |   2 +-
+ .../features/xdnetplay/BattleStyleBridge.kt   |  21 +++
+ .../features/xdnetplay/ui/WatchTeamsScreen.kt | 135 +++++++++++++++++-
+ .../jni/NetPlay/NetPlayIndexBridge.cpp        |  23 +++
+ Source/Core/Core/HW/XDBattleRecorder.cpp      |  87 ++++++++++-
+ Source/Core/Core/HW/XDBattleRecorder.h        |  20 +++
+ .../UnitTests/Core/XDBattleRecorderTest.cpp   |  69 +++++++++
+ 8 files changed, 352 insertions(+), 13 deletions(-)
+
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
+index 7241ff10aa..d1faff3555 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/DualScreenPresentation.kt
+@@ -13,7 +13,7 @@ import android.widget.FrameLayout
+ import androidx.activity.ComponentActivity
+ import androidx.core.view.isNotEmpty
+ import org.dolphinemu.dolphinemu.features.input.model.ControllerInterface
+-import org.dolphinemu.dolphinemu.features.xdnetplay.ui.watchedTeamsView
++import org.dolphinemu.dolphinemu.features.xdnetplay.ui.watchScoreView
+ 
+ class DualScreenPresentation(
+     private val outerContext: Context,
+@@ -23,7 +23,7 @@ class DualScreenPresentation(
+         EMPTY,
+         WII_POINTER,
+         GBA_SCREEN,
+-        WATCHED_TEAMS
++        WATCH_SCORE
+     }
+ 
+     private lateinit var container: FrameLayout
+@@ -84,10 +84,10 @@ class DualScreenPresentation(
+                 container.addView(gbaView, fullSizeLayoutParams())
+             }
+ 
+-            Mode.WATCHED_TEAMS -> {
++            Mode.WATCH_SCORE -> {
+                 pointerView = null
+                 gbaView = null
+-                (outerContext as? ComponentActivity)?.let { watchedTeamsView(it) }?.let {
++                (outerContext as? ComponentActivity)?.let { watchScoreView(it) }?.let {
+                     container.addView(it, fullSizeLayoutParams())
+                 }
+             }
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
+index 8bd3cfc838..4f608ec48b 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/dualscreen/ExternalDisplayManager.kt
+@@ -98,7 +98,7 @@ class ExternalDisplayManager(private val context: Context) : DisplayManager.Disp
+         // Both GBAs are the bots' there, and neither has a picture. The teams are known before the
+         // game's metadata is, and nothing refreshes this later on.
+         if (BattleStyleBridge.watchedTeams() != null) {
+-            return DualScreenPresentation.Mode.WATCHED_TEAMS
++            return DualScreenPresentation.Mode.WATCH_SCORE
+         }
+ 
+         if (!NativeLibrary.IsGameMetadataValid()) {
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
+index d395db85bc..4247d68305 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/BattleStyleBridge.kt
+@@ -117,6 +117,27 @@ object BattleStyleBridge {
+ 
+     private external fun nativeWatchedTeams(): Array<String>
+ 
++    /** A Pokémon on the score of a watched battle; [status] is "par" and the like, or empty. */
++    data class ScoreMon(
++        val species: Int,
++        val name: String,
++        val hp: Int,
++        val maxHp: Int,
++        val status: String,
++        val out: Boolean
++    )
++
++    /** Both sides of the watched battle as it stands, or null before it starts. */
++    fun watchScore(): Pair<List<ScoreMon>, List<ScoreMon>>? {
++        val sides = nativeWatchScore().toList().chunked(7).filter { it.size == 7 }
++            .groupBy({ it[0] }) {
++                ScoreMon(it[1].toInt(), it[2], it[3].toInt(), it[4].toInt(), it[5], it[6] == "1")
++            }
++        return (sides["0"] ?: return null) to (sides["1"] ?: return null)
++    }
++
++    private external fun nativeWatchScore(): Array<String>
++
+     /** Whether the bot plays in this process: a practice or watched battle. */
+     fun isBotBattle(): Boolean = nativeIsBotBattle()
+ 
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
+index acc023b3ca..8871eea320 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/xdnetplay/ui/WatchTeamsScreen.kt
+@@ -9,23 +9,33 @@ import android.view.View
+ import android.view.WindowManager
+ import androidx.activity.ComponentActivity
+ import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberUpdatedState
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.platform.ComposeView
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.text.font.FontWeight
+@@ -36,6 +46,7 @@ import androidx.lifecycle.Lifecycle
+ import androidx.lifecycle.LifecycleEventObserver
+ import androidx.lifecycle.setViewTreeLifecycleOwner
+ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
++import kotlinx.coroutines.delay
+ import org.dolphinemu.dolphinemu.features.dualscreen.ExternalDisplayManager
+ import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
+ import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
+@@ -45,7 +56,7 @@ import org.dolphinemu.dolphinemu.features.xdnetplay.TeamsBridge
+ 
+ /**
+  * Both teams of "Watch a battle" side by side, for the second screen: while they are chosen and
+- * during the battle. A random team shows once the battle has picked it.
++ * until the battle starts. A random team shows once the battle has picked it.
+  */
+ @Composable
+ private fun WatchTeamsScreen(setup: WatchSetup, formatId: Int) {
+@@ -117,6 +128,122 @@ private fun WatchedTeam(
+     }
+ }
+ 
++/** The score of the watched battle; both teams until it starts. */
++@Composable
++private fun WatchScoreScreen(setup: WatchSetup, formatId: Int) {
++    val score by produceState(BattleStyleBridge.watchScore()) {
++        while (true) {
++            delay(200)
++            value = BattleStyleBridge.watchScore()
++        }
++    }
++    val (near, far) = score ?: return WatchTeamsScreen(setup, formatId)
++    OrreTheme {
++        SeaBackground {
++            Column(Modifier.fillMaxSize().padding(10.dp)) {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    ScoreTrainer("CHOBOT", setup.model1, Modifier.weight(1f))
++                    Text(
++                        text = "${near.count { it.hp > 0 }} - ${far.count { it.hp > 0 }}",
++                        fontSize = 40.sp,
++                        fontWeight = FontWeight.Bold
++                    )
++                    ScoreTrainer("CHOBOT2", setup.model2, Modifier.weight(1f), atEnd = true)
++                }
++                Spacer(Modifier.height(8.dp))
++                Row(
++                    horizontalArrangement = Arrangement.spacedBy(10.dp),
++                    modifier = Modifier.weight(1f)
++                ) {
++                    // Rows of one height on both sides, whatever each side brought.
++                    val rows = maxOf(near.size, far.size)
++                    for (side in listOf(near, far)) {
++                        Column(
++                            verticalArrangement = Arrangement.spacedBy(6.dp),
++                            modifier = Modifier.weight(1f).fillMaxHeight()
++                        ) {
++                            side.forEach { ScoreRow(it, Modifier.weight(1f)) }
++                            repeat(rows - side.size) { Spacer(Modifier.weight(1f)) }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun ScoreTrainer(
++    name: String,
++    modelId: Int,
++    modifier: Modifier,
++    atEnd: Boolean = false
++) {
++    val face = @Composable {
++        TeamsBridge.trainerFace(modelId)?.let {
++            Image(it, contentDescription = null, modifier = Modifier.size(80.dp, 60.dp))
++        }
++    }
++    Row(
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement =
++            Arrangement.spacedBy(8.dp, if (atEnd) Alignment.End else Alignment.Start),
++        modifier = modifier
++    ) {
++        if (!atEnd) face()
++        Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
++        if (atEnd) face()
++    }
++}
++
++@Composable
++private fun ScoreRow(mon: BattleStyleBridge.ScoreMon, modifier: Modifier) {
++    val shape = RoundedCornerShape(12.dp)
++    val fainted = mon.hp <= 0
++    Row(
++        verticalAlignment = Alignment.CenterVertically,
++        modifier = modifier
++            .fillMaxWidth()
++            .alpha(if (fainted) 0.4f else 1f)
++            .background(if (mon.out) XDColors.RowSelected else XDColors.Row, shape)
++            .border(1.dp, if (mon.out) Color(0xFFCFC6FF) else Color.Transparent, shape)
++            .padding(horizontal = 8.dp)
++    ) {
++        MonSprite(mon.species, 48.dp)
++        Spacer(Modifier.width(6.dp))
++        Column(Modifier.weight(1f)) {
++            Text(
++                mon.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
++                overflow = TextOverflow.Ellipsis
++            )
++            val share = if (mon.maxHp > 0) (mon.hp.toFloat() / mon.maxHp).coerceIn(0f, 1f) else 0f
++            val color = when {
++                share > 0.5f -> XDColors.Good
++                share > 0.2f -> Color(0xFFF2B33D)
++                else -> XDColors.Bad
++            }
++            Box(
++                Modifier
++                    .padding(vertical = 3.dp)
++                    .fillMaxWidth()
++                    .height(7.dp)
++                    .background(Color(0x80000000), CircleShape)
++            ) {
++                Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(color, CircleShape))
++            }
++            Row {
++                Text(
++                    text = if (fainted) "Fainted" else "${mon.hp}/${mon.maxHp}",
++                    color = XDColors.TextDim,
++                    fontSize = 12.sp,
++                    modifier = Modifier.weight(1f)
++                )
++                Text(mon.status.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
++            }
++        }
++    }
++}
++
+ /** The view of a window of its own, which has none of the activity's owners that Compose needs. */
+ private fun Presentation.composeView(
+     activity: ComponentActivity,
+@@ -129,8 +256,8 @@ private fun Presentation.composeView(
+     return ComposeView(context).apply { setContent(content) }
+ }
+ 
+-/** The teams of the running watched battle, or null when there is none. */
+-fun Presentation.watchedTeamsView(activity: ComponentActivity): View? {
++/** The score of the running watched battle, or null when there is none. */
++fun Presentation.watchScoreView(activity: ComponentActivity): View? {
+     val teams = BattleStyleBridge.watchedTeams() ?: return null
+     val setup = WatchSetup(
+         team1 = teams.first,
+@@ -139,7 +266,7 @@ fun Presentation.watchedTeamsView(activity: ComponentActivity): View? {
+         model2 = IntSetting.MAIN_XD_WATCH_MODEL_2.int
+     )
+     val formatId = IntSetting.MAIN_XD_FORMAT.int
+-    return composeView(activity) { WatchTeamsScreen(setup, formatId) }
++    return composeView(activity) { WatchScoreScreen(setup, formatId) }
+ }
+ 
+ private class WatchTeamsPresentation(
+diff --git a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+index d038328a5b..a75c9cb83a 100644
+--- a/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
++++ b/Source/Android/jni/NetPlay/NetPlayIndexBridge.cpp
+@@ -54,6 +54,7 @@
+ #include "Core/HW/GBADetectLog.h"
+ #endif
+ #include "Core/HW/SI/SI_Device.h"
++#include "Core/HW/XDBattleRecorder.h"
+ #include "Core/NetPlayProto.h"
+ #include "Core/System.h"
+ #include "UICommon/NetPlayIndex.h"
+@@ -541,6 +542,28 @@ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatche
+   return SpanToJStringArray(env, XDNetplay::WatchBattle::TeamNames());
+ }
+ 
++// Flat, for each Pokemon: side, species, name, HP, highest HP, status, "1" if on the field. Empty
++// before the battle.
++JNIEXPORT jobjectArray JNICALL
++Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeWatchScore(JNIEnv* env,
++                                                                                     jobject)
++{
++  std::vector<std::string> flat;
++  if (const auto score = XDBattleRecorder::GetScore())
++  {
++    for (size_t side = 0; side < score->size(); ++side)
++    {
++      for (const XDBattleRecorder::ScoreMember& member : (*score)[side].members)
++      {
++        flat.insert(flat.end(), {std::to_string(side), std::to_string(member.species), member.name,
++                                 std::to_string(member.hp), std::to_string(member.max_hp),
++                                 member.status, member.out ? "1" : "0"});
++      }
++    }
++  }
++  return SpanToJStringArray(env, flat);
++}
++
+ JNIEXPORT jboolean JNICALL
+ Java_org_dolphinemu_dolphinemu_features_xdnetplay_BattleStyleBridge_nativeIsBotBattle(JNIEnv*,
+                                                                                       jobject)
+diff --git a/Source/Core/Core/HW/XDBattleRecorder.cpp b/Source/Core/Core/HW/XDBattleRecorder.cpp
+index 4623209e7b..c6d55969d9 100644
+--- a/Source/Core/Core/HW/XDBattleRecorder.cpp
++++ b/Source/Core/Core/HW/XDBattleRecorder.cpp
+@@ -127,6 +127,9 @@ struct Battle
+   int acting = -1;
+   bool crit_shown = false;
+   bool result_shown = false;
++  // For GetScore(): each team as last seen, and which of it the four positions hold.
++  std::array<std::vector<ScoreMember>, 2> score;
++  std::array<int, 4> score_member{-1, -1, -1, -1};
+ };
+ 
+ std::optional<Battle> s_battle;
+@@ -139,6 +142,7 @@ bool s_singles = false;
+ // Guarded by s_teams_mutex too.
+ std::optional<Watched> s_watched;
+ std::string s_options;
++std::optional<std::array<ScoreSide, 2>> s_score;
+ std::array<std::optional<std::vector<u8>>, 4> s_link_block;
+ std::string s_session_stamp;
+ int s_battle_count = 0;
+@@ -575,6 +579,63 @@ void Step(const Memory::MemoryManager& mem, Battle& battle)
+   }
+ }
+ 
++std::array<u16, 4> Sorted(std::array<u16, 4> moves)
++{
++  std::ranges::sort(moves);
++  return moves;
++}
++
++// Brings GetScore()'s answer up to date. Call with s_teams_mutex held.
++void UpdateScore(Battle& battle)
++{
++  for (int i = 0; i < 4; ++i)
++  {
++    const SlotState& state = battle.slots[i];
++    if (state.pokemon == 0)
++      continue;
++    std::vector<ScoreMember>& team = battle.score[i / 2];
++    // A transformed Pokemon has another species, but is still the one that came in.
++    if (const int index = MemberIndex(battle, i); index >= 0)
++      battle.score_member[i] = index;
++    const int index = battle.score_member[i];
++    if (index < 0 || index >= static_cast<int>(team.size()))
++      continue;
++    const char* const status = StatusId(state.status);
++    team[index].hp = state.hp;
++    team[index].max_hp = std::max(team[index].max_hp, state.hp);
++    team[index].status = status && state.hp > 0 ? status : "";
++  }
++
++  std::array<ScoreSide, 2> score;
++  for (size_t side = 0; side < 2; ++side)
++  {
++    const std::vector<std::array<u16, 4>>& brought = s_brought[side];
++    const auto was_brought = [&](size_t index) {
++      return std::ranges::any_of(brought, [&](const std::array<u16, 4>& moves) {
++        return Sorted(moves) == Sorted(battle.teams[side][index].moves);
++      });
++    };
++    size_t found = 0;
++    for (size_t i = 0; i < battle.score[side].size(); ++i)
++      found += was_brought(i);
++    // All of them, should the two lists not fit together.
++    const bool known = !brought.empty() && found == brought.size();
++    for (size_t i = 0; i < battle.score[side].size(); ++i)
++    {
++      if (known && !was_brought(i))
++        continue;
++      ScoreMember& member = score[side].members.emplace_back(battle.score[side][i]);
++      for (size_t slot = side * 2; slot < side * 2 + 2; ++slot)
++      {
++        member.out = member.out || (battle.slots[slot].pokemon != 0 && member.hp > 0 &&
++                                    battle.score_member[slot] == static_cast<int>(i));
++      }
++      score[side].left += member.hp > 0;
++    }
++  }
++  s_score = std::move(score);
++}
++
+ std::string Stamp()
+ {
+   const std::time_t now = std::time(nullptr);
+@@ -788,6 +849,13 @@ void SetWatched(std::optional<Watched> watched)
+   std::lock_guard lock(s_teams_mutex);
+   s_watched = std::move(watched);
+   s_options.clear();
++  s_score.reset();
++}
++
++std::optional<std::array<ScoreSide, 2>> GetScore()
++{
++  std::lock_guard lock(s_teams_mutex);
++  return s_score;
+ }
+ 
+ void AddOptions(const std::string& text)
+@@ -830,6 +898,14 @@ void OnField(Core::System& system)
+       std::lock_guard lock(s_teams_mutex);
+       s_battle->teams = s_teams;
+     }
++    for (size_t side = 0; side < 2; ++side)
++    {
++      for (const TeamMember& member : s_battle->teams[side])
++      {
++        s_battle->score[side].push_back(
++            {member.species, member.name, member.max_hp, member.max_hp, "", false});
++      }
++    }
+     for (int i = 0; i < 4; ++i)
+     {
+       s_battle->slots[i] = ReadSlot(mem, i);
+@@ -839,15 +915,18 @@ void OnField(Core::System& system)
+   }
+   Step(mem, *s_battle);
+ 
+-  // The game may never get to end a watched battle, as when the system stops the app.
+-  if (s_battle->turn == s_battle->saved_turn)
+-    return;
+-  s_battle->saved_turn = s_battle->turn;
+   bool watched = false;
+   {
+     std::lock_guard lock(s_teams_mutex);
+     watched = s_watched.has_value();
++    if (watched)
++      UpdateScore(*s_battle);
+   }
++
++  // The game may never get to end a watched battle, as when the system stops the app.
++  if (s_battle->turn == s_battle->saved_turn)
++    return;
++  s_battle->saved_turn = s_battle->turn;
+   if (watched)
+     WriteBattle(*s_battle, Stage::Running, &s_battle->file);
+ }
+diff --git a/Source/Core/Core/HW/XDBattleRecorder.h b/Source/Core/Core/HW/XDBattleRecorder.h
+index 14ce72c368..c0782918c8 100644
+--- a/Source/Core/Core/HW/XDBattleRecorder.h
++++ b/Source/Core/Core/HW/XDBattleRecorder.h
+@@ -49,6 +49,26 @@ void SetWatched(std::optional<Watched> watched);
+ // battle_<stamp>_<n>_options.txt next to its record. Only while a battle is watched.
+ void AddOptions(const std::string& text);
+ 
++// The score of a watched battle, for a screen next to the game's.
++struct ScoreMember
++{
++  u16 species = 0;
++  std::string name;
++  int hp = 0;
++  int max_hp = 0;
++  std::string status;  // "psn", "tox", "par", "brn", "frz", "slp" or none
++  bool out = false;    // on the field
++};
++struct ScoreSide
++{
++  int left = 0;  // that have not fainted
++  // In the team's order; only those brought to the battle, once that is known.
++  std::vector<ScoreMember> members;
++};
++// Both sides of the battle that runs, or of the last one until the next starts. nullopt before the
++// first, and when no battle is watched. Any thread.
++std::optional<std::array<ScoreSide, 2>> GetScore();
++
+ void OnField(Core::System& system);
+ // A word XD writes to the GBA on SI channel `device`. At each choice XD sends that GBA a block
+ // listing its side's Pokemon in battle, which says which of the six were brought.
+diff --git a/Source/UnitTests/Core/XDBattleRecorderTest.cpp b/Source/UnitTests/Core/XDBattleRecorderTest.cpp
+index c66f40ee64..b82c62c16d 100644
+--- a/Source/UnitTests/Core/XDBattleRecorderTest.cpp
++++ b/Source/UnitTests/Core/XDBattleRecorderTest.cpp
+@@ -223,6 +223,75 @@ TEST_F(XDBattleRecorderTest, SavesAWatchedBattleAsItGoes)
+ }
+ 
+ // Any other battle is written once, at its end.
++TEST_F(XDBattleRecorderTest, KeepsTheScoreOfAWatchedBattle)
++{
++  // Species, names and moves as Mon() and Brought() make them: three a side, two of them brought.
++  const auto team = [](char first) {
++    std::vector<XDBattleRecorder::TeamMember> out;
++    for (int i = 0; i < 3; ++i)
++    {
++      const char name = static_cast<char>(first + (i < 2 ? i : 10));
++      out.push_back({static_cast<u16>(1 + name - 'A'),
++                     50,
++                     120,
++                     0,
++                     {static_cast<u16>(i + 1), 2, 0, 0},
++                     std::string(1, name)});
++    }
++    return out;
++  };
++  XDBattleRecorder::SetTeams(team('A'), team('C'));
++  Watch();
++  EXPECT_FALSE(XDBattleRecorder::GetScore());
++  Start();
++  auto score = XDBattleRecorder::GetScore();
++  ASSERT_TRUE(score);
++  EXPECT_EQ((*score)[0].members.size(), 3u);
++  EXPECT_EQ((*score)[0].left, 3);
++
++  Brought(1, 2);
++  Brought(2, 2);
++  m_system.GetMemory().Write_U8(5, (Data(1) + 0x16) & 0x01FFFFFF);
++  Hp(1, 40);
++  Hp(2, 0);
++  score = XDBattleRecorder::GetScore();
++  ASSERT_TRUE(score);
++  const auto& [near, far] = *score;
++  ASSERT_EQ(near.members.size(), 2u);
++  ASSERT_EQ(far.members.size(), 2u);
++  EXPECT_EQ(near.left, 2);
++  EXPECT_EQ(far.left, 1);
++  EXPECT_EQ(near.members[1].name, "B");
++  EXPECT_EQ(near.members[1].hp, 40);
++  EXPECT_EQ(near.members[1].max_hp, 120);
++  EXPECT_EQ(near.members[1].status, "par");
++  EXPECT_TRUE(near.members[1].out);
++  EXPECT_EQ(far.members[0].hp, 0);
++  EXPECT_FALSE(far.members[0].out);
++
++  // A transformed Pokemon stays itself.
++  Put16(Data(3), 200);
++  Hp(3, 70);
++  score = XDBattleRecorder::GetScore();
++  EXPECT_EQ((*score)[1].members[1].name, "D");
++  EXPECT_EQ((*score)[1].members[1].hp, 70);
++
++  // The last score stays on show after the battle, and goes with the watching.
++  Put16(PHASE, 0);
++  Field();
++  EXPECT_TRUE(XDBattleRecorder::GetScore());
++  XDBattleRecorder::SetWatched(std::nullopt);
++  EXPECT_FALSE(XDBattleRecorder::GetScore());
++  XDBattleRecorder::ClearTeams();
++}
++
++TEST_F(XDBattleRecorderTest, NoScoreForOtherBattles)
++{
++  Start();
++  Hp(0, 50);
++  EXPECT_FALSE(XDBattleRecorder::GetScore());
++}
++
+ TEST_F(XDBattleRecorderTest, WritesOtherBattlesAtTheEnd)
+ {
+   Start();
+-- 
+2.39.5 (Apple Git-154)
+
