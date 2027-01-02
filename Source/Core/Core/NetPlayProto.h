@@ -46,7 +46,7 @@ namespace NetPlay
 //   * HLE_XD.cpp: hooks, clock model, seeds, or what ComputeXdDigest / XdDigestHash cover
 //   * the GBAs: the mGBA version, GBACore.cpp, SI_DeviceGBAEmu.cpp, SI_DeviceXDMultiPort.cpp,
 //     the GBA clock
-//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES
+//   * the state check: MixPadEntry, STATE_SAMPLE_POPS, HLE_XD::StateSampler
 //   * the team payload or party bundle formats, or the Battle Style / format codes XD runs
 //   * the OnFrame patches in Data/Sys/GameSettings/GXXE01.ini
 //   * the upstream Dolphin base
@@ -414,10 +414,10 @@ bool IsCurrentGameCore();
 // A GBA core of the current game failed to start on this machine (SI port 0-3): tell the room and
 // stop the game. Takes crit_netplay_client, like IsCurrentGameCore.
 void ReportGbaStartFailure(int port);
-// State check, XD part: XD's battle state read at the write_count-th GC->GBA WRITE of SI port
-// `port`, a fixed point in the game's own code on every machine. CPU thread, from the GBA device;
-// takes crit_netplay_client, like IsCurrentGameCore.
-void ReportXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& digest);
+// State check, XD part: XD's battle state read at a GC->GBA WRITE of SI port `port`, a fixed point
+// in the game's own code on every machine. tag: HLE_XD::StateSampler's. write_count: for the log.
+// CPU thread, from the GBA device; takes crit_netplay_client, like IsCurrentGameCore.
+void ReportXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& digest);
 // A Multi battle started with these teams (XdNoticeKind::MultiSides packing). CPU thread, from the
 // port-1 device of the machine that owns it; takes crit_netplay_client, like IsCurrentGameCore.
 void ReportXdMultiSides(u8 packed);

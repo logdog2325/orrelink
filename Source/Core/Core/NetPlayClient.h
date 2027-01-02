@@ -284,8 +284,8 @@ public:
   // STATE_SAMPLE_POPS pops of the first mapped pad, a hash of the pad entries this machine
   // consumed since the last report (every pad, in pop order, as they travel on the wire), tagged
   // with that pop count; pops only happen in the SI poll, in channel order, so the windows are
-  // identical everywhere. XD state: HLE_XD::ComputeXdDigest read at every STATE_SAMPLE_WRITES-th
-  // GC->GBA WRITE of a GBA port, tagged with that WRITE count. A pad pop is the same emulated
+  // identical everywhere. XD state: HLE_XD::ComputeXdDigest read at the
+  // GC->GBA WRITEs HLE_XD::StateSampler picks and tags. A pad pop is the same emulated
   // tick on every machine but not the same instruction when the CPUs split JIT blocks
   // differently, so XD's memory is read at the WRITE, an MMIO store in the game's own code (the
   // point the 'xd' log lines have always matched at across x86 and ARM). Warn only: nothing here
@@ -298,7 +298,7 @@ public:
   // ---CPU--- thread, under crit_netplay_client.
   std::optional<StateSample> TakeStateSampleDue();
   void SendInputsSample(const StateSample& sample);
-  void SendXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& xd);
+  void SendXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& xd);
   // A GBA core of this game did not start on this machine (SI port 0-3). The emulation thread,
   // under crit_netplay_client (NetPlay::ReportGbaStartFailure).
   void OnLocalGbaStartFailed(int port);

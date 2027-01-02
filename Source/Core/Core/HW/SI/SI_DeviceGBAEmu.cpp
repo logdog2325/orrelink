@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -118,13 +119,17 @@ namespace
 constexpr u32 XD_DISC_ID_GXXE = 0x47585845;  // "GXXE" at 0x80000000; anything else: no line
 constexpr u32 XD_UPLOAD_WRITES = 26900;  // multiboot client upload, same as the OSD phase logic
 constexpr u32 XD_MAX_LINES_PER_SOCKET = 80000;  // ~6 MB worst case, under the file cap
-// Netplay state check: STATE_SAMPLE_WRITES in NetPlayClient.cpp (logged in 'statesync on').
-constexpr u32 XD_STATESYNC_WRITES = 256;
+
+// Netplay state check: one for all ports, CPU thread only. What an earlier game left in it can
+// cost one sample of a later one at most.
+HLE_XD::StateSampler s_state_sampler;
 }  // namespace
 
 // One gba_detect 'xd' line: RNG seed + CRC32s of the battle state, keyed by
-// wseq = m_diag_wr_count (this socket's session-lifetime GC->GBA WRITE ordinal,
-// identical on every client up to the divergence, unlike the emulated tick).
+// wseq = m_diag_wr_count (this socket's session-lifetime GC->GBA WRITE ordinal).
+// Between machines with the same CPU core wseq is identical up to the divergence. Between
+// different cores it can run a few WRITEs apart while the games are in step (link
+// retries): compare those logs by lf.
 // Written on the forced events (link-established, battle-locked, upload-done)
 // and otherwise at a battle-phase WRITE only when seed/crcA/crcB changed since
 // the last line on this socket, at most ~60 lines/s, never during the multiboot
@@ -161,10 +166,10 @@ void CSIDevice_GBAEmu::LogXdState(const u8* request, const char* why, bool force
   const u32 flags = xd.flags;
   const u32 ctx = xd.ctx;
   // OrreLink v1.5.12: XD's frame counters and the frame-exact logical time base
-  // (HLE_XD, no per-call term). Identical on every machine at the same wseq while the games are
-  // in step; lt=00000000 when the clock is not installed (solo, same-arch room).
-  // v1.5.12: lf = the clock unit (sampled VI fields, 60/s in menus AND battle); pf = XD's
-  // pass counter (30/s in battle); lt = Base + P*lf. Clock off: lf falls back to pf.
+  // (HLE_XD, no per-call term), identical on every machine while the games are in step; lt=00000000
+  // when the clock is not installed (solo, same-arch room). v1.5.12: lf = the clock unit (sampled
+  // VI fields, 60/s in menus AND battle); pf = XD's pass counter (30/s in battle); lt = Base +
+  // P*lf. Clock off: lf falls back to pf.
   const u32 pf = HLE_XD::GetFrame(m_system);
   const u32 lf = HLE_XD::IsInstalled() ? HLE_XD::GetFields() : pf;
   const u32 lt =
@@ -831,18 +836,24 @@ int CSIDevice_GBAEmu::RunBuffer(u8* buffer, int request_length)
     if (m_link_established && m_last_cmd == EBufferCommands::CMD_WRITE_GBA)
       LogXdState(buffer, "write", /*forced=*/false);
 
-    // Netplay state check, XD part: XD's battle state at every 256th WRITE of this socket. The
-    // WRITE is the game's own MMIO store, so every machine reads XD's memory after the same
-    // instruction, which a pad pop (a CoreTiming event, landing wherever each JIT ended its
-    // block) cannot promise; and the count is the wseq of the 'xd' lines, so both line up in a
-    // log. Deliberately gated on nothing else: the link latches above read the GBA thread's link
-    // flag and tick gaps, which differ per machine. Read only; the netplay client sends it.
-    if (m_last_cmd == EBufferCommands::CMD_WRITE_GBA && m_diag_wr_count != 0 &&
-        m_diag_wr_count % XD_STATESYNC_WRITES == 0 && Core::IsCPUThread() &&
-        NetPlay::IsNetPlayRunning() && m_system.GetMemory().Read_U32(0x80000000) == XD_DISC_ID_GXXE)
+    // Netplay state check, XD part. The WRITE is the game's own MMIO store, so every machine reads
+    // XD's memory after the same instruction, which a pad pop (a CoreTiming event, landing wherever
+    // each JIT ended its block) cannot promise. HLE_XD::StateSampler says which WRITEs, and how
+    // they are named. Deliberately gated on nothing else: the link latches above read the GBA
+    // thread's link flag and tick gaps, which differ per machine. Read only; the netplay client
+    // sends it.
+    if (m_last_cmd == EBufferCommands::CMD_WRITE_GBA && Core::IsCPUThread() &&
+        NetPlay::IsNetPlayRunning())
     {
-      NetPlay::ReportXdStateSample(m_device_number, m_diag_wr_count,
-                                   HLE_XD::ComputeXdDigest(m_system.GetMemory()));
+      const std::optional<u32> field =
+          HLE_XD::IsInstalled() ? std::optional<u32>(HLE_XD::GetFields()) : std::nullopt;
+      const std::optional<u32> tag =
+          s_state_sampler.OnWrite(m_device_number, m_diag_wr_count, field);
+      if (tag && m_system.GetMemory().Read_U32(0x80000000) == XD_DISC_ID_GXXE)
+      {
+        NetPlay::ReportXdStateSample(m_device_number, *tag, m_diag_wr_count,
+                                     HLE_XD::ComputeXdDigest(m_system.GetMemory()));
+      }
     }
 
     auto& si = m_system.GetSerialInterface();

@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include <array>
+#include <optional>
 #include <span>
+#include <string>
 
 #include "Common/CommonTypes.h"
 
@@ -83,4 +86,47 @@ XdDigest ComputeXdDigest(const Memory::MemoryManager& memory);
 XdDigest ComputeXdDigest(std::span<const u8> mem1);
 // One word over every XdDigest field, for the netplay state check.
 u32 XdDigestHash(const XdDigest& digest);
+
+// Picks the GC->GBA WRITEs at which the netplay state check reads XD, and names each one with a
+// tag that stands for the same moment of the game on every machine.
+//
+// Without the clock every machine runs the same CPU core, so the WRITE count of the port is that
+// name: every WRITES-th WRITE, tagged with the count.
+//
+// With the clock (rooms that mix CPU architectures) it is not: the link code polls and retries on
+// emulated time, which differs by a few ticks between the cores, so one machine can need a WRITE
+// more for the same transfer. Every later count then names another moment, and the RNG seed moves
+// every frame. There the first WRITE of a port in every FIELDS-th field of the clock is read,
+// tagged TAG_FIELD | field. A window only one machine reported is never compared. Machines in step
+// pick the same field of a window; the host takes different ones as a difference (StateTagSlot).
+// Left out there: the link handshake, and every burst (the client upload, the turn data) until
+// QUIET_FIELDS after it, on all ports: crcC covers the link driver, which can be at another step
+// of a transfer in the same field.
+class StateSampler
+{
+public:
+  static constexpr u32 WRITES = 256;
+  static constexpr u32 FIELDS = 128;
+  static constexpr u32 TAG_FIELD = 0x80000000;  // no WRITE count gets there
+  static constexpr u32 BURST_WRITES = 12;       // per field and port; XD's idle link makes 2 to 6
+  static constexpr u32 QUIET_FIELDS = 120;
+
+  // Call at every WRITE. write_count: the port's own count, this WRITE included. field: GetFields()
+  // while the clock is installed, else empty. The tag when this WRITE is one to report.
+  std::optional<u32> OnWrite(int port, u32 write_count, std::optional<u32> field);
+
+private:
+  struct Port
+  {
+    std::optional<u32> field;
+    u32 writes = 0;  // in that field
+    std::optional<u32> window;
+  };
+  std::array<Port, 4> m_ports;
+  std::optional<u32> m_last_burst;
+};
+// What the host pairs reports by: the WRITE count itself, or the window a field is in.
+u32 StateTagSlot(u32 tag);
+// A tag as the logs show it: "35072" for a WRITE count, "lf5774" for a field.
+std::string StateTagName(u32 tag);
 }  // namespace HLE_XD

@@ -50,6 +50,7 @@
 #include "Core/Core.h"
 #include "Core/GeckoCode.h"
 #include "Core/GeckoCodeConfig.h"
+#include "Core/HLE/HLE_XD.h"
 #include "Core/HW/EXI/EXI.h"
 #include "Core/HW/EXI/EXI_Device.h"
 #ifdef HAS_LIBMGBA
@@ -137,12 +138,22 @@ constexpr u64 XD_NOTICE_LEFT_REPEAT_MS = 20000;
 // differ: a real split persists (the RNG seed never re-converges), a one-off does not. An inputs
 // difference is announced at once: that hash only depends on the pad entries.
 constexpr u32 STATE_XD_CONFIRM = 2;
+// The same when the reports of a window are from different fields: the machines pass XD's frames
+// out of phase. None of the 582 windows of two real battles had that, so a run of them is a split.
+// Longer, because late link traffic alone could move a single one.
+constexpr u32 STATE_XD_CONFIRM_FIELD = 4;
 [[maybe_unused]] constexpr u32 STATE_TRANSIENT_MAX_LINES = 20;
 
-// Which parts of two reports differ: 1 = the inputs consumed, 2 = XD's battle state.
+// Which parts of two reports differ: 1 = the inputs consumed, 2 = XD's battle state, which cannot
+// be the same when the reports are from different fields.
 u8 StateReportDiff(const NetPlayServer::StateReport& a, const NetPlayServer::StateReport& b)
 {
-  return static_cast<u8>((a.inputs != b.inputs ? 1 : 0) | (a.xd != b.xd ? 2 : 0));
+  return static_cast<u8>((a.inputs != b.inputs ? 1 : 0) | (a.xd != b.xd || a.tag != b.tag ? 2 : 0));
+}
+
+u32 StateXdConfirm(bool same_field)
+{
+  return same_field ? STATE_XD_CONFIRM : STATE_XD_CONFIRM_FIELD;
 }
 
 // ceil(ping_ms / 16.667) in integer math: 1/16.667 == 3/50.
@@ -804,6 +815,7 @@ unsigned int NetPlayServer::OnDisconnect(const Client& player)
   m_xd_last_left_ms.erase(pid);
   m_sd_spectators_warned.erase(pid);
   m_sd_spec_streak.erase(pid);
+  m_sd_last_slot.erase(pid);
   for (auto& pending : m_sd_pending)
   {
     for (auto& reports : std::views::values(pending))
@@ -1913,11 +1925,12 @@ unsigned int NetPlayServer::OnData(sf::Packet& packet, Client& player)
     // A report from the previous game still in flight is ignored, as PadData is.
     if (!m_is_running || player.current_game != m_current_game || kind >= STATE_KINDS)
       break;
+    report.tag = tag;
     if (kind == 0)
       report.inputs = value;
     else
       report.xd = value;
-    OnStateDigest(player.pid, kind, tag, report);
+    OnStateDigest(player.pid, kind, report);
   }
   break;
 
@@ -3804,7 +3817,7 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
 // - Players disagree: the battle itself has split. Every machine logs 'statesync mismatch' and
 //   shows one room chat line ("Out of sync since ..."), once per game. The game is not stopped.
 //   An inputs difference is announced at once. An XD state difference is announced when
-//   STATE_XD_CONFIRM judged tags of that port differ in a row; a single one is only logged here
+//   StateXdConfirm judged slots of that port differ in a row; a single one is only logged here
 //   ('statesync xd-transient'), since a real split never closes again by itself.
 // - Only a spectator disagrees with the players: the players' battle is fine; only that
 //   spectator's copy went wrong (a spectator runs full cores of its own). Every machine logs it,
@@ -3812,8 +3825,9 @@ XdFormatChange NetPlayServer::SetXdFormat(int format,
 //   players are told.
 // Comparing never stops: the host log keeps the first few differing tags with every value, so
 // the order in which the parts diverged can be read afterwards.
-void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateReport& report)
+void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, const StateReport& report)
 {
+  const u32 slot = kind == 0 ? report.tag : HLE_XD::StateTagSlot(report.tag);
   if (m_sd_game != m_current_game)
   {
     m_sd_game = m_current_game;
@@ -3829,7 +3843,23 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
     m_sd_incomplete_logged = false;
     m_sd_spectators_warned.clear();
     m_sd_spec_streak.clear();
+    m_sd_last_slot.clear();
   }
+
+  // Reports of one machine arrive in order, so a step back is XD's clock starting again after an
+  // in-game reset: what is kept for this port belongs to the time before it. Every machine's own
+  // step back does this once, which costs a few comparisons and mixes nothing.
+  u32& last_slot = m_sd_last_slot[pid][kind];
+  if (slot < last_slot)
+  {
+    m_sd_pending[kind].clear();
+    m_sd_agreed[kind].clear();
+    m_sd_judged[kind] = 0;
+    m_sd_xd_streak[kind] = 0;
+    for (auto& streaks : std::views::values(m_sd_spec_streak))
+      streaks[kind] = 0;
+  }
+  last_slot = slot;
 
   std::vector<PlayerId> players;
   for (const auto& [id, client] : m_players)
@@ -3843,19 +3873,19 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
   auto& agreed = m_sd_agreed[kind];
   if (!plays)
   {
-    if (const auto it = agreed.find(tag); it != agreed.end())
+    if (const auto it = agreed.find(slot); it != agreed.end())
     {
-      CheckSpectatorReport(pid, kind, tag, report, it->second);
+      CheckSpectatorReport(pid, kind, report, it->second);
       return;
     }
     // Already judged without an agreed report to keep (the players differed there, or it aged
     // out): nothing to compare with. Otherwise the players have not all reported it yet (a late
     // player): wait with them.
-    if (tag <= m_sd_judged[kind] && !pending.contains(tag))
+    if (slot <= m_sd_judged[kind] && !pending.contains(slot))
       return;
   }
 
-  auto& reports = pending[tag];
+  auto& reports = pending[slot];
   reports[pid] = report;
 
   const bool complete = !players.empty() && std::ranges::all_of(players, [&reports](PlayerId id) {
@@ -3863,16 +3893,17 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
   });
   if (!complete)
   {
-    // Bounded: a tag a player never reports (the game ended under it) is dropped eventually.
+    // Bounded: a slot a player never reports (the game ended under it) is dropped eventually.
     while (pending.size() > STATE_PENDING_MAX)
     {
       if (!m_sd_incomplete_logged)
       {
         m_sd_incomplete_logged = true;
 #ifdef HAS_LIBMGBA
-        GBADetectLog::LogPostSession(fmt::format("statesync incomplete kind={} tag={} reports={}",
-                                                 kind, pending.begin()->first,
-                                                 pending.begin()->second.size()));
+        GBADetectLog::LogPostSession(
+            fmt::format("statesync incomplete kind={} slot={} reports={}", kind,
+                        pending.begin()->first & ~HLE_XD::StateSampler::TAG_FIELD,
+                        pending.begin()->second.size()));
 #endif
       }
       pending.erase(pending.begin());
@@ -3880,15 +3911,20 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
     return;
   }
 
-  m_sd_judged[kind] = std::max(m_sd_judged[kind], tag);
+  m_sd_judged[kind] = std::max(m_sd_judged[kind], slot);
   const StateReport& reference = reports.at(players.front());
+  const u32 tag = reference.tag;
   u8 comps = 0;
+  bool same_field = true;
   for (const PlayerId id : players)
+  {
     comps |= StateReportDiff(reference, reports.at(id));
+    same_field = same_field && reports.at(id).tag == tag;
+  }
 
   if (comps != 0)
   {
-    const bool confirmed = kind == 0 || ++m_sd_xd_streak[kind] >= STATE_XD_CONFIRM;
+    const bool confirmed = kind == 0 || ++m_sd_xd_streak[kind] >= StateXdConfirm(same_field);
 #ifdef HAS_LIBMGBA
     if (confirmed ? m_sd_detail_lines < STATE_DETAIL_MAX_LINES :
                     m_sd_transient_lines < STATE_TRANSIENT_MAX_LINES)
@@ -3897,13 +3933,14 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
       std::string values;
       for (const auto& [id, r] : reports)
       {
-        values += fmt::format(" | pid={} in={:08x} xd={:08x} seed={:08x} crcA={:08x} crcB={:08x} "
-                              "crcC={:08x}",
-                              id, r.inputs, r.xd, r.seed, r.crc_a, r.crc_b, r.crc_c);
+        values += fmt::format(
+            " | pid={} at={} in={:08x} xd={:08x} seed={:08x} crcA={:08x} crcB={:08x} "
+            "crcC={:08x}",
+            id, HLE_XD::StateTagName(r.tag), r.inputs, r.xd, r.seed, r.crc_a, r.crc_b, r.crc_c);
       }
       GBADetectLog::LogPostSession(fmt::format("statesync {} kind={} tag={} comp={}{}",
-                                               confirmed ? "mismatch-detail" : "xd-transient",
-                                               kind, tag, comps, values));
+                                               confirmed ? "mismatch-detail" : "xd-transient", kind,
+                                               HLE_XD::StateTagName(tag), comps, values));
     }
 #endif
     if (confirmed && !m_sd_players_warned)
@@ -3915,20 +3952,20 @@ void NetPlayServer::OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateRep
   else
   {
     m_sd_xd_streak[kind] = 0;
-    agreed[tag] = reference;
+    agreed[slot] = reference;
     while (agreed.size() > STATE_AGREED_MAX)
       agreed.erase(agreed.begin());
-    // Spectators that reported this tag before the last player did.
+    // Spectators that reported this slot before the last player did.
     for (const auto& [id, r] : reports)
     {
       if (std::ranges::find(players, id) == players.end())
-        CheckSpectatorReport(id, kind, tag, r, reference);
+        CheckSpectatorReport(id, kind, r, reference);
     }
   }
-  pending.erase(tag);
+  pending.erase(slot);
 }
 
-void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const StateReport& report,
+void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, const StateReport& report,
                                          const StateReport& agreed)
 {
   const u8 comps = StateReportDiff(agreed, report);
@@ -3939,18 +3976,19 @@ void NetPlayServer::CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const S
     return;
   }
   // The same confirmation as the players' XD state.
-  if (kind != 0 && ++streak < STATE_XD_CONFIRM)
+  if (kind != 0 && ++streak < StateXdConfirm(report.tag == agreed.tag))
     return;
   if (m_sd_spectators_warned.contains(pid))
     return;
   m_sd_spectators_warned.insert(pid);
 #ifdef HAS_LIBMGBA
-  GBADetectLog::LogPostSession(fmt::format(
-      "statesync mismatch-detail kind={} tag={} comp={} spectator={} in={:08x}/{:08x} "
-      "xd={:08x}/{:08x}",
-      kind, tag, comps, pid, report.inputs, agreed.inputs, report.xd, agreed.xd));
+  GBADetectLog::LogPostSession(
+      fmt::format("statesync mismatch-detail kind={} tag={} comp={} spectator={} in={:08x}/{:08x} "
+                  "xd={:08x}/{:08x}",
+                  kind, HLE_XD::StateTagName(report.tag), comps, pid, report.inputs, agreed.inputs,
+                  report.xd, agreed.xd));
 #endif
-  SendStateMismatch(kind, tag, 1, pid, comps);
+  SendStateMismatch(kind, report.tag, 1, pid, comps);
 }
 
 void NetPlayServer::SendStateMismatch(u8 kind, u32 tag, u8 scope, PlayerId spectator, u8 comps)

@@ -7,6 +7,9 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
+
+#include <fmt/format.h>
 
 #include "Common/CommonTypes.h"
 #include "Common/Config/Config.h"
@@ -577,5 +580,50 @@ u32 XdDigestHash(const XdDigest& digest)
     h = MixWord(h, v);
   }
   return h;
+}
+
+std::optional<u32> StateSampler::OnWrite(int port, u32 write_count, std::optional<u32> field)
+{
+  if (port < 0 || static_cast<size_t>(port) >= m_ports.size())
+    return std::nullopt;
+  if (!field)
+  {
+    if (write_count == 0 || write_count % WRITES != 0)
+      return std::nullopt;
+    return write_count;
+  }
+
+  Port& p = m_ports[port];
+  if (p.field != field)
+  {
+    p.field = field;
+    p.writes = 0;
+  }
+  if (++p.writes > BURST_WRITES)
+    m_last_burst = field;
+
+  const u32 window = *field / FIELDS;
+  if (write_count < WRITES || p.window == window)
+    return std::nullopt;
+  // A window that opens in or after a burst is given up, not put off: the end of a burst is not
+  // the same field everywhere.
+  p.window = window;
+  if (m_last_burst && *field - *m_last_burst < QUIET_FIELDS)
+    return std::nullopt;
+  return TAG_FIELD | *field;
+}
+
+u32 StateTagSlot(u32 tag)
+{
+  if ((tag & StateSampler::TAG_FIELD) == 0)
+    return tag;
+  return StateSampler::TAG_FIELD | ((tag & ~StateSampler::TAG_FIELD) / StateSampler::FIELDS);
+}
+
+std::string StateTagName(u32 tag)
+{
+  if ((tag & StateSampler::TAG_FIELD) != 0)
+    return fmt::format("lf{}", tag & ~StateSampler::TAG_FIELD);
+  return fmt::format("{}", tag);
 }
 }  // namespace HLE_XD

@@ -14,6 +14,7 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -456,6 +457,69 @@ TEST(NetPlayCompat, Hashes)
 
 // -- rules -------------------------------------------------------------------
 
+// One port of one machine: `writes` WRITEs in every field of [from, to).
+std::vector<u32> SampledTags(HLE_XD::StateSampler& sampler, int port, u32& count, u32 from, u32 to,
+                             u32 writes, bool clock = true)
+{
+  std::vector<u32> tags;
+  for (u32 field = from; field < to; ++field)
+  {
+    for (u32 i = 0; i < writes; ++i)
+    {
+      const auto tag =
+          sampler.OnWrite(port, ++count, clock ? std::optional<u32>(field) : std::nullopt);
+      if (tag)
+        tags.push_back(*tag);
+    }
+  }
+  return tags;
+}
+
+TEST(NetPlayStateSampler, CountsWritesWithoutTheClock)
+{
+  HLE_XD::StateSampler sampler;
+  u32 count = 0;
+  EXPECT_EQ(SampledTags(sampler, 1, count, 0, 300, 2, false), (std::vector<u32>{256, 512}));
+  // A burst is sampled too: the same core makes the same WRITEs.
+  EXPECT_EQ(SampledTags(sampler, 1, count, 300, 310, 30, false), (std::vector<u32>{768}));
+  EXPECT_FALSE(sampler.OnWrite(1, 0, std::nullopt));
+  EXPECT_FALSE(sampler.OnWrite(-1, 256, std::nullopt));
+  EXPECT_FALSE(sampler.OnWrite(4, 256, std::nullopt));
+}
+
+TEST(NetPlayStateSampler, ExtraWritesKeepTheTags)
+{
+  // The first Thor and Wii U battle: the same game, one machine 1 to 4 WRITEs ahead.
+  HLE_XD::StateSampler a, b;
+  u32 count_a = 1000, count_b = 1004;
+  const auto tags = SampledTags(a, 1, count_a, 1000, 2000, 2);
+  EXPECT_EQ(tags, SampledTags(b, 1, count_b, 1000, 2000, 2));
+  ASSERT_EQ(tags.size(), 9u);  // windows 7 to 15
+  EXPECT_EQ(tags[0], HLE_XD::StateSampler::TAG_FIELD | 1000);
+  EXPECT_EQ(tags[1], HLE_XD::StateSampler::TAG_FIELD | 1024);
+  EXPECT_EQ(HLE_XD::StateTagName(tags[1]), "lf1024");
+  EXPECT_EQ(HLE_XD::StateTagName(35072), "35072");
+  EXPECT_EQ(HLE_XD::StateTagSlot(35072), 35072u);
+  EXPECT_EQ(HLE_XD::StateTagSlot(tags[1]), HLE_XD::StateTagSlot(tags[1] + 1));
+  EXPECT_NE(HLE_XD::StateTagSlot(tags[1]), HLE_XD::StateTagSlot(tags[1] + 128));
+}
+
+TEST(NetPlayStateSampler, LeavesOutHandshakeAndBursts)
+{
+  HLE_XD::StateSampler sampler;
+  u32 count_1 = 0, count_2 = 1000;
+  // The handshake, then an upload of 30 WRITEs a field that ends at field 1000.
+  EXPECT_TRUE(SampledTags(sampler, 1, count_1, 100, 110, 20).empty());
+  EXPECT_TRUE(SampledTags(sampler, 1, count_1, 110, 1000, 30).empty());
+  // The other port waits with it. Window 8 (1024) opens 25 fields after the burst and is given up.
+  EXPECT_EQ(SampledTags(sampler, 2, count_2, 1000, 1200, 2),
+            (std::vector<u32>{HLE_XD::StateSampler::TAG_FIELD | 1152}));
+  // A new game starts the clock at 0 again.
+  EXPECT_EQ(SampledTags(sampler, 2, count_2, 0, 200, 2),
+            (std::vector<u32>{HLE_XD::StateSampler::TAG_FIELD | 0,
+                              HLE_XD::StateSampler::TAG_FIELD | 128}));
+}
+
 TEST(NetPlayCompat, HostCoreThisBuildDoesNotHave)
 {
   using PowerPC::CPUCore;
@@ -737,6 +801,12 @@ protected:
     // Join() returns before the host finishes its side.
     EXPECT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
     EXPECT_TRUE(m_server->RequestStartGame());
+    return AwaitStart(guest, crc_error, info);
+  }
+
+  static std::optional<NetPlay::NetSettings> AwaitStart(RawGuest& guest, u32 crc_error,
+                                                        NetPlay::StartGameInfo* info)
+  {
     std::optional<NetPlay::NetSettings> out;
     guest.WaitFor([&](sf::Packet& packet) {
       NetPlay::MessageID id;
@@ -805,6 +875,126 @@ TEST_F(NetPlayRoom, TwoRealClientsStart)
       << m_ui.Chat();
   EXPECT_EQ(1.5f, guest.GetNetSettings().oc_factor);
   EXPECT_EQ(0, m_ui.aborted);
+}
+
+// The host's state check, with reports two players could have sent. The host itself watches.
+class NetPlayStateCheck : public NetPlayRoom
+{
+protected:
+  static constexpr u32 FIELD = HLE_XD::StateSampler::TAG_FIELD;
+  static constexpr u32 WINDOW = HLE_XD::StateSampler::FIELDS;
+
+  void Start()
+  {
+    m_a = std::make_unique<RawGuest>(m_server->GetPort());
+    ASSERT_EQ(NetPlay::ConnectionError::NoError, m_a->Join(Hello("arm64")));
+    ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 2; }));
+    m_b = std::make_unique<RawGuest>(m_server->GetPort());
+    ASSERT_EQ(NetPlay::ConnectionError::NoError, m_b->Join(Hello("ppc")));
+    ASSERT_TRUE(Eventually([&] { return m_client->GetPlayers().size() == 3; }));
+    m_server->SetPadMapping({2, 3, 0, 0});
+    ASSERT_TRUE(m_server->RequestStartGame());
+    NetPlay::StartGameInfo info_a, info_b;
+    auto other = std::async(std::launch::async, [&] { return AwaitStart(*m_b, 0, &info_b); });
+    ASSERT_TRUE(AwaitStart(*m_a, 0, &info_a));
+    ASSERT_TRUE(other.get());
+    for (auto& [guest, info] : {std::pair{&m_a, &info_a}, std::pair{&m_b, &info_b}})
+    {
+      sf::Packet packet;
+      packet << NetPlay::MessageID::StartGame << info->current_game;
+      (*guest)->Send(packet);
+    }
+  }
+  static void Report(RawGuest& guest, u32 tag, u32 state)
+  {
+    sf::Packet packet;
+    packet << NetPlay::MessageID::StateDigest << u8{2} << tag << state << u32{0} << u32{0} << u32{0}
+           << u32{0};
+    guest.Send(packet);
+  }
+  // Each player's reports come in order, but the two players' do not: wait for the server to have
+  // read everything, by a chat line of each.
+  bool Warned()
+  {
+    ++m_round;
+    for (auto& [guest, name] : {std::pair{&m_a, "a"}, std::pair{&m_b, "b"}})
+    {
+      sf::Packet packet;
+      packet << NetPlay::MessageID::ChatMessage << fmt::format("done {}{};", name, m_round);
+      (*guest)->Send(packet);
+    }
+    EXPECT_TRUE(Eventually([&] {
+      const std::string chat = m_ui.Chat();
+      return chat.contains(fmt::format("done a{};", m_round)) &&
+             chat.contains(fmt::format("done b{};", m_round));
+    })) << m_ui.Chat();
+    return m_ui.Chat().contains("Out of sync since");
+  }
+
+  std::unique_ptr<RawGuest> m_a, m_b;
+  int m_round = 0;
+};
+
+TEST_F(NetPlayStateCheck, InStepIsQuiet)
+{
+  ASSERT_NO_FATAL_FAILURE(Start());
+  for (u32 w = 10; w < 40; ++w)
+  {
+    // Every third window only one of them reports, and one report in ten is off.
+    Report(*m_a, FIELD | (w * WINDOW), w);
+    if (w % 3 != 0)
+      Report(*m_b, FIELD | (w * WINDOW), w % 10 == 0 ? 999 : w);
+  }
+  EXPECT_FALSE(Warned());
+}
+
+TEST_F(NetPlayStateCheck, TwoDifferentStatesInARow)
+{
+  ASSERT_NO_FATAL_FAILURE(Start());
+  Report(*m_a, FIELD | (10 * WINDOW), 1);
+  Report(*m_b, FIELD | (10 * WINDOW), 2);
+  EXPECT_FALSE(Warned());
+  Report(*m_a, FIELD | (11 * WINDOW), 1);
+  Report(*m_b, FIELD | (11 * WINDOW), 2);
+  EXPECT_TRUE(Warned());
+}
+
+// A split can leave the games one field apart for good; then no two reports are from one field.
+TEST_F(NetPlayStateCheck, OneFieldApart)
+{
+  ASSERT_NO_FATAL_FAILURE(Start());
+  for (u32 w = 10; w < 13; ++w)
+  {
+    Report(*m_a, FIELD | (w * WINDOW), w);
+    Report(*m_b, FIELD | (w * WINDOW + 1), w + 100);
+  }
+  EXPECT_FALSE(Warned());
+  Report(*m_a, FIELD | (13 * WINDOW), 13);
+  Report(*m_b, FIELD | (13 * WINDOW + 1), 113);
+  EXPECT_TRUE(Warned());
+}
+
+// An in-game reset starts XD's clock again: the same tags, another battle.
+TEST_F(NetPlayStateCheck, ResetStartsOver)
+{
+  ASSERT_NO_FATAL_FAILURE(Start());
+  for (u32 w = 10; w < 20; ++w)
+    Report(*m_a, FIELD | (w * WINDOW), w);  // b reports none of these
+  EXPECT_FALSE(Warned());
+  // After the reset b is ahead: it must not meet what a said about windows 10 to 19 before it.
+  for (u32 w = 5; w < 10; ++w)
+    Report(*m_a, FIELD | (w * WINDOW), w + 500);
+  EXPECT_FALSE(Warned());
+  for (u32 w = 5; w < 20; ++w)
+    Report(*m_b, FIELD | (w * WINDOW), w + 500);
+  EXPECT_FALSE(Warned());
+  // Still checked afterwards.
+  for (u32 w = 20; w < 22; ++w)
+  {
+    Report(*m_a, FIELD | (w * WINDOW), 1);
+    Report(*m_b, FIELD | (w * WINDOW), 2);
+  }
+  EXPECT_TRUE(Warned());
 }
 
 TEST_F(NetPlayRoom, ClosingTellsTheGuests)

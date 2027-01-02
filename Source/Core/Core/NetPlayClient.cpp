@@ -196,10 +196,6 @@ u64 SteadyNowMs()
 // State check, inputs part (TakeStateSampleDue): one report every 240 pops of the marker pad,
 // about 2 s at XD's 120 polls a second.
 constexpr u32 STATE_SAMPLE_POPS = 240;
-// State check, XD part (ReportXdStateSample): one report every 256 GC->GBA WRITEs of each GBA
-// port, about every 2-4 s of a battle (70-120 WRITEs a second per port) and a few a second during
-// the one-off client upload.
-[[maybe_unused]] constexpr u32 STATE_SAMPLE_WRITES = 256;
 // At most this many local 'statesync' lines per game (hours of play).
 [[maybe_unused]] constexpr u32 STATE_SAMPLE_MAX_LINES = 20000;
 }  // namespace
@@ -890,15 +886,17 @@ void NetPlayClient::OnStateMismatch(sf::Packet& packet)
   const bool watcher_only = scope == 1;
   const bool mine = watcher_only && m_local_player && spectator == m_local_player->pid;
 #ifdef HAS_LIBMGBA
-  // kind 0: tag is the marker pad's pop count; kind 1-4: the WRITE count of GBA port kind-1.
+  // kind 0: tag is the marker pad's pop count; kind 1-4: GBA port kind-1, see
+  // HLE_XD::StateSampler.
   GBADetectLog::LogEvent(0, 0, "statesync",
                          fmt::format("mismatch comp={} kind={} tag={} scope={} spectator={} "
                                      "since={} wall={}",
-                                     comp, kind, tag, watcher_only ? "spectator" : "players",
-                                     spectator, since, WallClockHHMMSS()));
+                                     comp, kind, HLE_XD::StateTagName(tag),
+                                     watcher_only ? "spectator" : "players", spectator, since,
+                                     WallClockHHMMSS()));
 #endif
-  NOTICE_LOG_FMT(NETPLAY, "statesync mismatch comp={} kind={} tag={} scope={}", comp, kind, tag,
-                 scope);
+  NOTICE_LOG_FMT(NETPLAY, "statesync mismatch comp={} kind={} tag={} scope={}", comp, kind,
+                 HLE_XD::StateTagName(tag), scope);
 
   if (!watcher_only && !m_sd_warned)
   {
@@ -1334,14 +1332,14 @@ void NetPlayClient::OnStartGame(sf::Packet& packet)
 #ifdef HAS_LIBMGBA
   // Says whether this game is checked at all: a clean log from a room that was not checked must
   // not read as "checked, no mismatch".
-  GBADetectLog::LogEvent(0, 0, "statesync",
-                         sd_marker >= 0 ?
-                             fmt::format("on marker={} pops={} writes={}", sd_marker,
-                                         STATE_SAMPLE_POPS, STATE_SAMPLE_WRITES) :
-                             fmt::format("off reason={}", m_selected_game.game_id != "GXXE01" ?
-                                                              "not-xd" :
-                                                              m_host_input_authority ? "hia" :
-                                                                                       "no-pad"));
+  GBADetectLog::LogEvent(
+      0, 0, "statesync",
+      sd_marker >= 0 ?
+          fmt::format("on marker={} pops={} writes={} fields={}", sd_marker, STATE_SAMPLE_POPS,
+                      HLE_XD::StateSampler::WRITES, HLE_XD::StateSampler::FIELDS) :
+          fmt::format("off reason={}", m_selected_game.game_id != "GXXE01" ? "not-xd" :
+                                       m_host_input_authority              ? "hia" :
+                                                                             "no-pad"));
 #endif
   {
     std::lock_guard lk(m_sd_time_mutex);
@@ -3623,37 +3621,37 @@ void NetPlayClient::SendInputsSample(const StateSample& sample)
 
 // called from ---CPU--- thread, under crit_netplay_client (NetPlay::ReportXdStateSample), at a
 // GC->GBA WRITE of SI port `port`.
-void NetPlayClient::SendXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& xd)
+void NetPlayClient::SendXdStateSample(int port, u32 tag, u32 write_count,
+                                      const HLE_XD::XdDigest& xd)
 {
   if (port < 0 || port > 3 || m_sd_marker_pad.load(std::memory_order_relaxed) < 0)
     return;
   const u8 kind = static_cast<u8>(1 + port);
   const u32 xd_hash = HLE_XD::XdDigestHash(xd);
   sf::Packet packet;
-  packet << MessageID::StateDigest << kind << write_count << xd_hash << xd.seed << xd.crc_a
-         << xd.crc_b << xd.crc_c;
+  packet << MessageID::StateDigest << kind << tag << xd_hash << xd.seed << xd.crc_a << xd.crc_b
+         << xd.crc_c;
   SendAsync(std::move(packet));
 
   const std::string wall = WallClockHHMMSS();
   {
     std::lock_guard lk(m_sd_time_mutex);
-    m_sd_times[m_sd_time_next % m_sd_times.size()] = {(static_cast<u64>(kind) << 32) | write_count,
-                                                      wall};
+    m_sd_times[m_sd_time_next % m_sd_times.size()] = {(static_cast<u64>(kind) << 32) | tag, wall};
     ++m_sd_time_next;
   }
 #ifdef HAS_LIBMGBA
-  // Same on every machine at the same wseq while the games agree (t= and wall= aside), and wseq
-  // is the one the 'xd' lines carry: grep ' statesync xd ' and strip t= and wall=.
+  // Same on every machine at the same tag while the games agree (t=, wseq= and wall= aside). The
+  // 'xd' lines carry the same wseq and lf: grep ' statesync xd ' and strip t=, wseq= and wall=.
   if (m_sd_lines < STATE_SAMPLE_MAX_LINES)
   {
     ++m_sd_lines;
-    GBADetectLog::LogEvent(port, Core::System::GetInstance().GetCoreTiming().GetTicks(),
-                           "statesync",
-                           fmt::format("xd wseq={} hash={:08x} seed={:08x} jb={:08x} ctx={:08x} "
-                                       "flags={:08x} crcA={:08x} crcB={:08x} crcC={:08x} wall={}",
-                                       write_count, xd_hash, xd.seed, xd.jb, xd.ctx, xd.flags,
-                                       xd.crc_a, xd.crc_b, xd.crc_c, wall),
-                           false);  // never flush under crit_netplay_client
+    GBADetectLog::LogEvent(
+        port, Core::System::GetInstance().GetCoreTiming().GetTicks(), "statesync",
+        fmt::format("xd tag={} wseq={} hash={:08x} seed={:08x} jb={:08x} ctx={:08x} "
+                    "flags={:08x} crcA={:08x} crcB={:08x} crcC={:08x} wall={}",
+                    HLE_XD::StateTagName(tag), write_count, xd_hash, xd.seed, xd.jb, xd.ctx,
+                    xd.flags, xd.crc_a, xd.crc_b, xd.crc_c, wall),
+        false);  // never flush under crit_netplay_client
   }
 #endif
 }
@@ -4644,11 +4642,11 @@ void ReportXdMultiSides(u8 packed)
     netplay_client->OnLocalMultiSides(packed);
 }
 
-void ReportXdStateSample(int port, u32 write_count, const HLE_XD::XdDigest& digest)
+void ReportXdStateSample(int port, u32 tag, u32 write_count, const HLE_XD::XdDigest& digest)
 {
   std::lock_guard lk(crit_netplay_client);
   if (netplay_client && netplay_client->IsCurrentGameCore())
-    netplay_client->SendXdStateSample(port, write_count, digest);
+    netplay_client->SendXdStateSample(port, tag, write_count, digest);
 }
 
 PadDetails GetPadDetails(int pad_num)

@@ -225,6 +225,7 @@ public:
   // One machine's XD Netplay state check report for one tag (MessageID::StateDigest).
   struct StateReport
   {
+    u32 tag = 0;
     u32 inputs = 0;
     u32 xd = 0;
     u32 seed = 0;
@@ -351,8 +352,8 @@ private:
   void UpdateAutoPadBuffer();
 
   // XD Netplay state check and room notices (v1.7.5). ---NETPLAY--- thread only.
-  void OnStateDigest(PlayerId pid, u8 kind, u32 tag, const StateReport& report);
-  void CheckSpectatorReport(PlayerId pid, u8 kind, u32 tag, const StateReport& report,
+  void OnStateDigest(PlayerId pid, u8 kind, const StateReport& report);
+  void CheckSpectatorReport(PlayerId pid, u8 kind, const StateReport& report,
                             const StateReport& agreed);
   void SendStateMismatch(u8 kind, u32 tag, u8 scope, PlayerId spectator, u8 comps);
   // The automatic buffer's view of the players' PadHealth reports since the last 1 Hz tick.
@@ -430,15 +431,19 @@ private:
 
   // XD Netplay state check (OnStateDigest), all ---NETPLAY--- thread, indexed by report kind
   // (0 inputs, 1-4 XD state at GBA port kind-1). m_sd_game is the game the rest belongs to.
-  // m_sd_pending: reports per tag still waiting for a player's. m_sd_agreed: the players' common
-  // report per tag, kept a while for spectators, who report later. m_sd_xd_streak: consecutive
-  // judged XD tags that differed; one alone is logged, two in a row are announced.
+  // Reports are kept by HLE_XD::StateTagSlot of their tag (inputs: the tag itself).
+  // m_sd_pending: reports per slot still waiting for a player's. m_sd_agreed: the players' common
+  // report per slot, kept a while for spectators, who report later. m_sd_xd_streak: consecutive
+  // judged XD slots that differed; one alone is logged, a run is announced (StateXdConfirm).
+  // m_sd_last_slot: each machine's newest slot; a step back means XD was reset and its clock
+  // started again.
   static constexpr size_t STATE_KINDS = 5;
   u32 m_sd_game = 0;
   std::array<std::map<u32, std::map<PlayerId, StateReport>>, STATE_KINDS> m_sd_pending;
   std::array<std::map<u32, StateReport>, STATE_KINDS> m_sd_agreed;
-  std::array<u32, STATE_KINDS> m_sd_judged{};  // the newest tag the players were compared for
+  std::array<u32, STATE_KINDS> m_sd_judged{};  // the newest slot the players were compared for
   std::array<u32, STATE_KINDS> m_sd_xd_streak{};
+  std::map<PlayerId, std::array<u32, STATE_KINDS>> m_sd_last_slot;
   bool m_sd_players_warned = false;
   u32 m_sd_detail_lines = 0;
   u32 m_sd_transient_lines = 0;
